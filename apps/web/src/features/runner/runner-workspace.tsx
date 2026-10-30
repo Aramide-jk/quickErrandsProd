@@ -1,0 +1,2347 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import {
+  AlertCircle,
+  ArrowUp,
+  Bike,
+  Bell,
+  CalendarDays,
+  ChevronRight,
+  ClipboardList,
+  Clock3,
+  CreditCard,
+  CircleHelp,
+  Fuel,
+  Gift,
+  Info,
+  Landmark,
+  LockKeyhole,
+  MapPin,
+  MessageCircle,
+  Plus,
+  Send,
+  ShieldCheck,
+  Trash2,
+  UserRound,
+  WalletCards,
+  X,
+} from "lucide-react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type ComponentProps,
+  type Dispatch,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+  type SetStateAction,
+} from "react";
+import {
+  WorkspaceShell,
+  type WorkspaceNavItem,
+} from "@/components/layout/workspace-shell";
+import { Button, ButtonLink } from "@/components/ui/button";
+import { DemoNotice } from "@/components/ui/demo-notice";
+import { StatusPill } from "@/components/ui/status-pill";
+import { useBuyerDemo } from "@/features/buyer-state/buyer-demo-provider";
+import { formatLagosDate, formatNaira } from "@/lib/buyer/format";
+import { calculateRunnerPayoutBreakdown } from "@/lib/buyer/reducer";
+import type {
+  RunnerProfile as RunnerProfileState,
+  RunnerService,
+} from "@/lib/buyer/types";
+import { routes } from "@/lib/routes";
+
+type RunnerView = "dashboard" | "jobs" | "wallet" | "messages" | "profile";
+
+const nav: WorkspaceNavItem[] = [
+  { label: "Dashboard", href: routes.runner.dashboard, icon: Bike },
+  { label: "Jobs", href: routes.runner.jobs, icon: ClipboardList },
+  { label: "Wallet", href: routes.runner.wallet, icon: WalletCards },
+  { label: "Messages", href: routes.runner.messages, icon: MessageCircle },
+  { label: "Profile", href: routes.runner.profile, icon: ShieldCheck },
+];
+
+const offers = [
+  {
+    id: "offer-1",
+    title: "Deliver study notes",
+    detail: "Main Library → Suleiman Hall · 1.2 km",
+    earnings: 70000,
+    type: "Automatic match",
+  },
+  {
+    id: "offer-2",
+    title: "Collect groceries",
+    detail: "Samaru Provisions → Amina Hall · 0.8 km",
+    earnings: 85000,
+    type: "Open request",
+  },
+];
+
+export function RunnerWorkspace({ view }: { view: RunnerView }) {
+  const { state } = useBuyerDemo();
+  const runner = state.runnerProfile;
+  const [online, setOnline] = useState(false);
+  const [accepted, setAccepted] = useState<string | null>(null);
+  const [notice, setNotice] = useState("");
+  return (
+    <WorkspaceShell
+      label="Runner workspace"
+      nav={nav}
+      navPosition="top"
+      user={{
+        name: `${runner.firstName} ${runner.lastName}`,
+        avatar: runner.avatar,
+        href: routes.runner.profile,
+      }}
+    >
+      <p className="sr-only" role="status" aria-live="polite">
+        {notice}
+      </p>
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold tracking-[.08em] text-action uppercase">
+            Runner preview
+          </p>
+          <h1 className="mt-1 text-2xl font-semibold tracking-[-.015em] sm:text-3xl">
+            {view === "dashboard"
+              ? "Good day, Sulaiman"
+              : nav.find((item) => item.href === routes.runner[view])?.label}
+          </h1>
+          <p className="mt-2 text-sm text-text-muted">
+            All offers, balances and actions here are simulated for frontend
+            review.
+          </p>
+        </div>
+        {view === "dashboard" && (
+          <button
+            type="button"
+            role="switch"
+            aria-checked={online}
+            onClick={() => {
+              setOnline((current) => !current);
+              setNotice(
+                `Availability set to ${!online ? "online" : "offline"}.`,
+              );
+            }}
+            className={`inline-flex min-h-11 items-center gap-3 rounded-xl border px-4 text-sm font-medium ${online ? "border-border-strong bg-success-soft text-success" : "border-border bg-surface text-text-muted"}`}
+          >
+            <span
+              className={`size-3 rounded-full ${online ? "bg-success" : "bg-text-muted"}`}
+            />
+            {online ? "Online and accepting" : "Offline"}
+          </button>
+        )}
+      </header>
+      <div className="mt-5">
+        <DemoNotice>
+          Going online never requests background location in this demo. A real
+          app would ask before sharing live job location and would check runner
+          eligibility.
+        </DemoNotice>
+      </div>
+      <div className="mt-5">
+        {view === "dashboard" && (
+          <Dashboard online={online} accepted={accepted} />
+        )}
+        {view === "jobs" && (
+          <Jobs
+            accepted={accepted}
+            setAccepted={setAccepted}
+            setNotice={setNotice}
+          />
+        )}
+        {view === "wallet" && <RunnerWallet setNotice={setNotice} />}
+        {view === "messages" && <RunnerMessages />}
+        {view === "profile" && <RunnerProfile setNotice={setNotice} />}
+      </div>
+    </WorkspaceShell>
+  );
+}
+
+function Dashboard({
+  online,
+  accepted,
+}: {
+  online: boolean;
+  accepted: string | null;
+}) {
+  return (
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <section className="rounded-card border border-border bg-surface p-5 shadow-card">
+        <h2 className="font-medium">Today at a glance</h2>
+        <div className="mt-5 grid gap-3 sm:grid-cols-3">
+          {[
+            ["Completed", "12"],
+            ["Rating", "4.8"],
+            ["Pending earnings", formatNaira(245000)],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-xl bg-surface-subtle p-4">
+              <p className="text-xs text-text-muted">{label}</p>
+              <p className="mt-1 text-lg font-medium">{value}</p>
+            </div>
+          ))}
+        </div>
+        <div className="mt-5 rounded-xl border border-border bg-surface p-4">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 place-items-center rounded-xl bg-info-soft text-info">
+              <Bike className="size-5" />
+            </span>
+            <div>
+              <h3 className="text-sm font-medium">
+                {accepted
+                  ? "Provisional offer accepted"
+                  : online
+                    ? "Waiting for eligible offers"
+                    : "Go online when you are ready"}
+              </h3>
+              <p className="mt-1 text-sm text-text-muted">
+                {accepted
+                  ? "Do not travel until the assignment is confirmed."
+                  : "You can always decline an offer before accepting."}
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section className="rounded-card border mb-13 border-border bg-surface p-5 shadow-card">
+        <h2 className="font-medium">Safety reminder</h2>
+        <p className="mt-3 text-sm leading-6 text-text-muted">
+          Only view exact address, contact and handover instructions after a
+          confirmed assignment. Report any safety concern before pickup.
+        </p>
+        <ButtonLink
+          href={routes.runner.jobs}
+          variant="secondary"
+          className="mt-5 w-full"
+        >
+          Review jobs
+        </ButtonLink>
+      </section>
+    </div>
+  );
+}
+
+function Jobs({
+  accepted,
+  setAccepted,
+  setNotice,
+}: {
+  accepted: string | null;
+  setAccepted: (value: string) => void;
+  setNotice: (value: string) => void;
+}) {
+  return (
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <section className="space-y-3">
+        <h2 className="text-lg font-medium">Available offers</h2>
+        {offers.map((offer) => (
+          <article
+            key={offer.id}
+            className="rounded-card border border-border bg-surface p-5 shadow-card"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-medium text-action">{offer.type}</p>
+                <h3 className="mt-1 font-medium">{offer.title}</h3>
+                <p className="mt-1 text-sm text-text-muted">{offer.detail}</p>
+              </div>
+              <StatusPill tone="info">Expires soon</StatusPill>
+            </div>
+            <div className="mt-4 flex items-center justify-between">
+              <span className="text-sm font-medium">
+                Earn {formatNaira(offer.earnings)}
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  variant="secondary"
+                  onClick={() => setNotice("Offer declined in this demo.")}
+                >
+                  Decline
+                </Button>
+                <Button
+                  disabled={Boolean(accepted)}
+                  onClick={() => {
+                    setAccepted(offer.id);
+                    setNotice(
+                      "Provisional acceptance recorded. Wait for confirmation before travel.",
+                    );
+                  }}
+                >
+                  Accept
+                </Button>
+              </div>
+            </div>
+          </article>
+        ))}
+      </section>
+      <aside className="rounded-card mb-13 border border-border bg-surface p-5 shadow-card">
+        <h2 className="font-medium">Active job</h2>
+        {accepted ? (
+          <>
+            <p className="mt-3 text-sm text-text-muted">
+              Assignment confirmation is pending simulated payment capture.
+            </p>
+            <StatusPill tone="warning">Provisional</StatusPill>
+          </>
+        ) : (
+          <p className="mt-3 text-sm text-text-muted">No active job yet.</p>
+        )}
+        <p className="mt-5 text-xs leading-5 text-text-muted">
+          Gas work is never shown here unless a separate current specialist
+          approval is verified.
+        </p>
+      </aside>
+    </div>
+  );
+}
+
+function RunnerWallet({ setNotice }: { setNotice: (value: string) => void }) {
+  const { state, dispatch } = useBuyerDemo();
+  const { wallet, payout } = state.runnerProfile;
+  const policy = state.runnerPayoutFeePolicy;
+  const [cashoutOpen, setCashoutOpen] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [error, setError] = useState("");
+  const [historyTab, setHistoryTab] = useState<"payouts" | "earnings">(
+    "payouts",
+  );
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "pending" | "processing" | "paid" | "failed" | "reversed"
+  >("all");
+  const amountMinor = Math.round(Number(amount) * 100);
+  const breakdown = calculateRunnerPayoutBreakdown(amountMinor, policy);
+  const hasActivePayout = wallet.payouts.some(
+    (item) => item.status === "pending" || item.status === "processing",
+  );
+  const canRequest =
+    payout.status === "verified" &&
+    wallet.availableMinor > 0 &&
+    !hasActivePayout;
+  const totalPaidOutMinor = wallet.payouts
+    .filter((item) => item.status === "paid")
+    .reduce((total, item) => total + item.grossAmountMinor, 0);
+  const totalEarnedMinor =
+    wallet.availableMinor + wallet.pendingMinor + totalPaidOutMinor;
+  const visiblePayouts = wallet.payouts.filter(
+    (item) => statusFilter === "all" || item.status === statusFilter,
+  );
+
+  useEffect(() => {
+    if (!cashoutOpen) return;
+
+    function closeOnEscape(event: globalThis.KeyboardEvent) {
+      if (event.key === "Escape") setCashoutOpen(false);
+    }
+
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [cashoutOpen]);
+
+  function validateAmount() {
+    if (!Number.isFinite(amountMinor) || amountMinor <= 0) {
+      return "Enter a cash-out amount greater than ₦0.";
+    }
+    if (amountMinor < policy.minimumWithdrawalMinor) {
+      return `The minimum cash-out amount is ${formatNaira(policy.minimumWithdrawalMinor)}.`;
+    }
+    if (amountMinor > wallet.availableMinor) {
+      return "The cash-out amount is above your available earnings.";
+    }
+    if (breakdown.netAmountMinor <= 0) {
+      return "The selected amount does not leave a payable bank amount after charges.";
+    }
+    return "";
+  }
+
+  function beginReview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const validationError = validateAmount();
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    setError("");
+    setReviewing(true);
+  }
+
+  function confirmPayout() {
+    dispatch({
+      type: "REQUEST_RUNNER_PAYOUT",
+      id: `payout-${crypto.randomUUID()}`,
+      amountMinor,
+      requestedAt: new Date().toISOString(),
+    });
+    setAmount("");
+    setReviewing(false);
+    setCashoutOpen(false);
+    setNotice(
+      "Simulated payout request is pending provider submission. Your gross cash-out amount is reserved until its outcome is confirmed.",
+    );
+  }
+
+  function setPayoutStatus(
+    payoutId: string,
+    status: "processing" | "paid" | "failed" | "reversed",
+  ) {
+    dispatch({
+      type: "SET_RUNNER_PAYOUT_STATUS",
+      payoutId,
+      status,
+      occurredAt: new Date().toISOString(),
+    });
+    setNotice(
+      `Simulated provider outcome recorded: ${status}. No real bank transfer was made.`,
+    );
+  }
+
+  const metricCards = [
+    {
+      label: "Pending earnings",
+      value: wallet.pendingMinor,
+      detail: "From completed jobs",
+      icon: Clock3,
+      tone: "bg-warning-soft text-warning",
+    },
+    {
+      label: "Available for cash-out",
+      value: wallet.availableMinor,
+      detail: "Ready to withdraw",
+      icon: WalletCards,
+      tone: "bg-success-soft text-success",
+    },
+    {
+      label: "Tips received",
+      value: wallet.tipsMinor,
+      detail: "All time",
+      icon: Gift,
+      tone: "bg-danger-soft text-danger",
+    },
+  ];
+
+  return (
+    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_25rem]">
+      <div className="min-w-0 space-y-5">
+        <section className="grid gap-4 sm:grid-cols-3">
+          {metricCards.map(({ label, value, detail, icon: Icon, tone }) => (
+            <article
+              key={label}
+              className="flex items-center gap-3 rounded-card border border-border bg-surface p-4 shadow-card sm:block sm:p-5"
+            >
+              <span
+                className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${tone}`}
+              >
+                <Icon className="size-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm text-text-muted sm:mt-4">{label}</p>
+                <p className="mt-0.5 text-xl font-medium tracking-tight tabular-nums sm:mt-1 sm:text-2xl">
+                  {formatNaira(value)}
+                </p>
+                <p className="mt-1 text-xs text-text-muted sm:mt-2">{detail}</p>
+              </div>
+            </article>
+          ))}
+        </section>
+
+        <section className="rounded-card border border-border bg-surface p-5 shadow-card">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="font-medium">Cash out to bank</h2>
+              <div className="mt-3 flex items-center gap-3">
+                <span className="flex size-10 items-center justify-center rounded-lg bg-surface-subtle text-text">
+                  <Landmark className="size-5" aria-hidden="true" />
+                </span>
+                <p className="text-sm">
+                  <span className="block font-medium">{payout.bank}</span>
+                  <span className="text-text-muted">
+                    {payout.accountName} · •••• {payout.last4}
+                  </span>
+                </p>
+                {payout.status === "verified" && (
+                  <StatusPill tone="success">Verified</StatusPill>
+                )}
+              </div>
+            </div>
+            <Button
+              type="button"
+              disabled={!canRequest}
+              onClick={() => {
+                setCashoutOpen(true);
+                setReviewing(false);
+                setError("");
+              }}
+              aria-expanded={cashoutOpen}
+            >
+              <ArrowUp className="size-4" aria-hidden="true" /> Cash out now
+            </Button>
+          </div>
+          {payout.status !== "verified" && (
+            <p className="mt-4 rounded-xl bg-warning-soft p-3 text-sm text-warning">
+              Payout requests are paused while the edited destination is pending
+              simulated verification.
+            </p>
+          )}
+          {hasActivePayout && (
+            <p className="mt-4 rounded-xl bg-info-soft p-3 text-sm text-info">
+              A cash-out is already pending provider confirmation. Another
+              request can be made after this simulated payout reaches a final
+              status.
+            </p>
+          )}
+        </section>
+
+        <section className="grid gap-3 sm:grid-cols-2 sm:gap-4">
+          <article className="flex items-center gap-3 rounded-card border border-border bg-surface p-4 shadow-card sm:block sm:p-5">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-success-soft text-success">
+              <Clock3 className="size-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm text-text-muted sm:mt-4">Total earned</p>
+              <p className="mt-0.5 text-xl font-medium tabular-nums sm:mt-1 sm:text-2xl">
+                {formatNaira(totalEarnedMinor)}
+              </p>
+              <p className="mt-1 text-xs text-text-muted sm:mt-2">
+                All-time earnings shown in this demo
+              </p>
+            </div>
+          </article>
+          <article className="flex items-center gap-3 rounded-card border border-border bg-surface p-4 shadow-card sm:block sm:p-5">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-info-soft text-info">
+              <Send className="size-5" aria-hidden="true" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm text-text-muted sm:mt-4">Total paid out</p>
+              <p className="mt-0.5 text-xl font-medium tabular-nums sm:mt-1 sm:text-2xl">
+                {formatNaira(totalPaidOutMinor)}
+              </p>
+              <p className="mt-1 text-xs text-text-muted sm:mt-2">
+                Provider-confirmed payouts
+              </p>
+            </div>
+          </article>
+        </section>
+
+        <section className="rounded-card border border-border bg-surface shadow-card">
+          <div className="flex flex-col gap-3 border-b border-border px-5 pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div
+              className="flex gap-5"
+              role="tablist"
+              aria-label="Wallet history"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={historyTab === "payouts"}
+                onClick={() => setHistoryTab("payouts")}
+                className={`border-b-2 pb-3 text-sm font-medium ${historyTab === "payouts" ? "border-success text-success" : "border-transparent text-text-muted"}`}
+              >
+                Payout history
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={historyTab === "earnings"}
+                onClick={() => setHistoryTab("earnings")}
+                className={`border-b-2 pb-3 text-sm font-medium ${historyTab === "earnings" ? "border-success text-success" : "border-transparent text-text-muted"}`}
+              >
+                Earnings history
+              </button>
+            </div>
+            {historyTab === "payouts" && (
+              <label className="sr-only" htmlFor="payout-status-filter">
+                Filter payout history
+              </label>
+            )}
+            {historyTab === "payouts" && (
+              <select
+                id="payout-status-filter"
+                value={statusFilter}
+                onChange={(event) =>
+                  setStatusFilter(event.target.value as typeof statusFilter)
+                }
+                className="min-h-10 rounded-xl border border-border bg-surface px-3 text-sm"
+              >
+                <option value="all">All statuses</option>
+                <option value="pending">Pending requests</option>
+                <option value="processing">Processing</option>
+                <option value="paid">Paid</option>
+                <option value="failed">Failed</option>
+                <option value="reversed">Reversed</option>
+              </select>
+            )}
+          </div>
+          {historyTab === "payouts" ? (
+            <div className="overflow-x-auto">
+              <table className="min-w-[48rem] w-full text-left text-sm">
+                <thead className="bg-surface-subtle text-xs text-text-muted">
+                  <tr>
+                    <th className="px-5 py-3 font-medium">Date &amp; time</th>
+                    <th className="px-4 py-3 font-medium">Amount</th>
+                    <th className="px-4 py-3 font-medium">Fee</th>
+                    <th className="px-4 py-3 font-medium">Net payout</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-5 py-3 font-medium">Reference</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {visiblePayouts.map((item) => (
+                    <tr key={item.id}>
+                      <td className="px-5 py-4 text-text-muted">
+                        {formatLagosDate(item.requestedAt)}
+                      </td>
+                      <td className="px-4 py-4 font-medium tabular-nums">
+                        {formatNaira(item.grossAmountMinor)}
+                      </td>
+                      <td className="px-4 py-4 tabular-nums">
+                        {formatNaira(item.platformFeeMinor)}
+                      </td>
+                      <td className="px-4 py-4 font-medium tabular-nums">
+                        {formatNaira(item.netAmountMinor)}
+                      </td>
+                      <td className="px-4 py-4">
+                        <div className="flex items-center gap-2">
+                          <StatusPill
+                            tone={
+                              item.status === "paid"
+                                ? "success"
+                                : item.status === "failed" ||
+                                    item.status === "reversed"
+                                  ? "warning"
+                                  : "info"
+                            }
+                          >
+                            {item.status[0].toUpperCase() +
+                              item.status.slice(1)}
+                          </StatusPill>
+                          {item.status === "pending" && (
+                            <Button
+                              variant="secondary"
+                              onClick={() =>
+                                setPayoutStatus(item.id, "processing")
+                              }
+                            >
+                              Mark processing
+                            </Button>
+                          )}
+                          {item.status === "processing" && (
+                            <Button
+                              variant="secondary"
+                              onClick={() => setPayoutStatus(item.id, "paid")}
+                            >
+                              Mark paid
+                            </Button>
+                          )}
+                          {(item.status === "pending" ||
+                            item.status === "processing") && (
+                            <Button
+                              variant="secondary"
+                              onClick={() => setPayoutStatus(item.id, "failed")}
+                            >
+                              Mark failed
+                            </Button>
+                          )}
+                          {item.status === "paid" && (
+                            <Button
+                              variant="secondary"
+                              onClick={() =>
+                                setPayoutStatus(item.id, "reversed")
+                              }
+                            >
+                              Mark reversed
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-5 py-4 text-xs text-text-muted">
+                        {item.id}
+                        <span className="block">
+                          Policy v{item.feePolicySnapshot.policyVersion}
+                          {item.restoredAt ? " · restored" : ""}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                  {!visiblePayouts.length && (
+                    <tr>
+                      <td className="px-5 py-8 text-text-muted" colSpan={6}>
+                        No payout requests match this filter.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="p-5 text-sm text-text-muted">
+              Individual earning entries will appear here as completed jobs are
+              settled. This preview keeps payout records separate from earning
+              records.
+            </div>
+          )}
+        </section>
+
+        <section aria-labelledby="wallet-help" className="pt-2">
+          <h2 id="wallet-help" className="text-lg font-medium">
+            Need help?
+          </h2>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <WalletHelpCard
+              icon={Clock3}
+              title="When can I withdraw?"
+              text="You can request a payout anytime cleared earnings are available."
+            />
+            <WalletHelpCard
+              icon={Info}
+              title="What are the charges?"
+              text={`A ${policy.enabled ? `${policy.percentageBasisPoints / 100}%` : "0%"} platform fee is shown before confirmation.`}
+            />
+            <WalletHelpCard
+              icon={Landmark}
+              title="Bank account"
+              text="Keep your verified bank details current for simulated payout requests."
+            />
+            <WalletHelpCard
+              icon={CircleHelp}
+              title="Still need help?"
+              text="Contact support if a payout status needs attention."
+            />
+          </div>
+        </section>
+        <p className="text-xs leading-5 text-text-muted">
+          Every payout action here is simulated. Available earnings represent a
+          demo ledger amount, not a bank balance or completed transfer. Only a
+          provider-confirmed result can mark a real payout as paid.
+        </p>
+      </div>
+
+      {cashoutOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-text/35 p-0 sm:items-center sm:p-5"
+          onClick={() => setCashoutOpen(false)}
+        >
+          <aside
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="withdraw-title"
+            className="max-h-[calc(100dvh-1rem)] w-full overflow-y-auto rounded-t-card border border-border bg-surface p-5 shadow-card sm:max-w-md sm:rounded-card"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="withdraw-title" className="text-lg font-medium">
+                  Withdraw earnings
+                </h2>
+                <p className="mt-1 text-sm text-text-muted">
+                  Choose how much to send to your bank account.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCashoutOpen(false)}
+                className="rounded-lg p-2 text-text-muted hover:bg-surface-subtle"
+                aria-label="Close cash-out"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="mt-5 rounded-xl bg-success-soft p-4">
+              <div className="flex items-center gap-3 text-success">
+                <WalletCards className="size-6" aria-hidden="true" />
+                <div>
+                  <p className="text-sm text-text-muted">
+                    Available for cash-out
+                  </p>
+                  <p className="mt-1 text-2xl font-medium text-text tabular-nums">
+                    {formatNaira(wallet.availableMinor)}
+                  </p>
+                </div>
+              </div>
+            </div>
+            <form className="mt-5" onSubmit={beginReview}>
+              {!reviewing ? (
+                <>
+                  <label
+                    className="text-sm font-medium"
+                    htmlFor="payout-amount"
+                  >
+                    Cash-out amount (NGN)
+                  </label>
+                  <input
+                    id="payout-amount"
+                    name="amount"
+                    type="number"
+                    min={policy.minimumWithdrawalMinor / 100}
+                    max={wallet.availableMinor / 100}
+                    step="1"
+                    required
+                    value={amount}
+                    onChange={(event) => {
+                      setAmount(event.target.value);
+                      setError("");
+                    }}
+                    aria-describedby={error ? "payout-amount-error" : undefined}
+                    className="mt-2 min-h-12 w-full rounded-xl border border-border bg-surface px-3 text-sm"
+                  />
+                  <div className="mt-3 grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        setAmount("1000");
+                        setError("");
+                      }}
+                    >
+                      ₦1,000
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        setAmount("5000");
+                        setError("");
+                      }}
+                    >
+                      ₦5,000
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        setAmount("10000");
+                        setError("");
+                      }}
+                    >
+                      ₦10,000
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => {
+                        setAmount(String(wallet.availableMinor / 100));
+                        setError("");
+                      }}
+                    >
+                      Use all available
+                    </Button>
+                  </div>
+                  <p className="mt-3 text-xs text-text-muted">
+                    Minimum {formatNaira(policy.minimumWithdrawalMinor)}. Enter
+                    an amount up to {formatNaira(wallet.availableMinor)}.
+                  </p>
+                  {error && (
+                    <p
+                      id="payout-amount-error"
+                      className="mt-3 text-sm text-danger"
+                      role="alert"
+                    >
+                      {error}
+                    </p>
+                  )}
+                  <Button className="mt-5 w-full" type="submit">
+                    Review cash-out{" "}
+                    <ChevronRight className="size-4" aria-hidden="true" />
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <h3 className="font-medium">Review cash-out</h3>
+                  <dl className="mt-4 space-y-3 rounded-xl border border-border p-4 text-sm">
+                    <PayoutLine
+                      label="Withdrawal amount"
+                      value={breakdown.grossAmountMinor}
+                    />
+                    <PayoutLine
+                      label={`Platform cash-out charge (${policy.enabled ? `${policy.percentageBasisPoints / 100}%` : "disabled"})`}
+                      value={-breakdown.platformFeeMinor}
+                    />
+                    <PayoutLine
+                      label="Other applicable charges"
+                      value={-breakdown.otherChargesMinor}
+                    />
+                    <div className="flex justify-between border-t border-border pt-3 font-medium">
+                      <dt>Net bank payout</dt>
+                      <dd className="text-success">
+                        {formatNaira(breakdown.netAmountMinor)}
+                      </dd>
+                    </div>
+                  </dl>
+                  <p className="mt-4 rounded-xl bg-info-soft p-3 text-xs leading-5 text-info">
+                    QuickErrand absorbs the provider transfer cost in this
+                    preview. A request is not a confirmed bank transfer.
+                  </p>
+                  <div className="mt-4 rounded-xl border border-border p-3 text-sm">
+                    <p className="font-medium">Bank account</p>
+                    <p className="mt-1 text-text-muted">
+                      {payout.bank} · {payout.accountName} · •••• {payout.last4}
+                    </p>
+                  </div>
+                  <Button
+                    className="mt-5 w-full"
+                    type="button"
+                    onClick={confirmPayout}
+                  >
+                    Confirm cash-out{" "}
+                    <ArrowUp className="size-4" aria-hidden="true" />
+                  </Button>
+                  <Button
+                    className="mt-2 w-full"
+                    type="button"
+                    variant="secondary"
+                    onClick={() => setReviewing(false)}
+                  >
+                    Edit amount
+                  </Button>
+                </>
+              )}
+            </form>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WalletHelpCard({
+  icon: Icon,
+  title,
+  text,
+}: {
+  icon: typeof Clock3;
+  title: string;
+  text: string;
+}) {
+  return (
+    <article className="rounded-card border border-border bg-surface p-4 shadow-card">
+      <span className="flex size-9 items-center justify-center rounded-lg bg-info-soft text-info">
+        <Icon className="size-4" aria-hidden="true" />
+      </span>
+      <h3 className="mt-3 text-sm font-medium">{title}</h3>
+      <p className="mt-1 text-xs leading-5 text-text-muted">{text}</p>
+    </article>
+  );
+}
+
+function PayoutLine({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <dt className="text-text-muted">{label}</dt>
+      <dd className="tabular-nums">
+        {value < 0 ? "−" : ""}
+        {formatNaira(Math.abs(value))}
+      </dd>
+    </div>
+  );
+}
+
+function RunnerMessages() {
+  return (
+    <section className="rounded-card mb-13 border border-border bg-surface p-5 shadow-card">
+      <h2 className="font-medium">Assigned conversations</h2>
+      <p className="mt-2 text-sm text-text-muted">
+        Private conversation access begins only after a job is assigned.
+      </p>
+      <div className="mt-5 rounded-xl bg-surface-subtle p-4">
+        <p className="font-medium">QuickErrand Support</p>
+        <p className="mt-1 text-sm text-text-muted">
+          Need help with an offer or safety concern? Support is available in
+          this demo.
+        </p>
+        <ButtonLink className="mt-3" variant="secondary" href={routes.messages}>
+          Open buyer-style message preview
+        </ButtonLink>
+      </div>
+    </section>
+  );
+}
+
+type ProfilePanel =
+  | "personal"
+  | "kyc"
+  | "notifications"
+  | "security"
+  | "work"
+  | "gas"
+  | "availability"
+  | "serviceArea"
+  | "payout"
+  | "issue";
+
+const fieldClass =
+  "mt-1 min-h-11 w-full rounded-xl border border-border bg-surface px-3 text-sm";
+const runnerServices: { value: RunnerService; label: string }[] = [
+  { value: "food", label: "Food delivery" },
+  { value: "grocery", label: "Grocery delivery" },
+  { value: "package", label: "Package delivery" },
+  { value: "errand", label: "Custom errands" },
+];
+const runnerDays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const runnerZones = [
+  "Samaru North Gate & Ribadu Area",
+  "Main Campus & Faculties",
+  "Hostels & Residential Halls",
+  "Kashim Ibrahim Library Complex",
+];
+
+function RunnerProfile({ setNotice }: { setNotice: (value: string) => void }) {
+  const { state, dispatch } = useBuyerDemo();
+  const runner = state.runnerProfile;
+  const [panel, setPanel] = useState<ProfilePanel | null>(null);
+  const avatarInput = useRef<HTMLInputElement>(null);
+
+  function saveAndClose(message: string) {
+    setPanel(null);
+    if (message) {
+      setNotice(message);
+    }
+  }
+
+  function updateAvatar(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith("image/") || file.size > 1_500_000) {
+      setNotice("Choose a PNG, JPEG or WebP image smaller than 1.5 MB.");
+      event.target.value = "";
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") return;
+      dispatch({
+        type: "UPDATE_RUNNER_PROFILE",
+        profile: { avatar: reader.result },
+      });
+      setNotice("Runner profile photo updated in this browser.");
+    };
+    reader.onerror = () => setNotice("The selected image could not be loaded.");
+    reader.readAsDataURL(file);
+    event.target.value = "";
+  }
+
+  return (
+    <>
+      <section className="rounded-card border border-border bg-surface p-5 shadow-card sm:p-6">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+          <div className="relative shrink-0">
+            <Image
+              src={runner.avatar}
+              alt={`${runner.firstName} ${runner.lastName}`}
+              width={88}
+              height={88}
+              unoptimized={runner.avatar.startsWith("data:")}
+              className="size-22 rounded-full object-cover ring-4 ring-surface-brand-soft"
+            />
+            <input
+              ref={avatarInput}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="sr-only"
+              onChange={updateAvatar}
+            />
+            <button
+              type="button"
+              onClick={() => avatarInput.current?.click()}
+              className="absolute -right-1 -bottom-1 grid min-h-11 min-w-11 place-items-center rounded-full border border-border bg-surface text-xs font-medium text-action"
+              aria-label="Update runner profile photo"
+            >
+              Photo
+            </button>
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-medium">
+                {runner.firstName} {runner.lastName}
+              </h2>
+              <StatusPill
+                tone={
+                  runner.kyc.status === "verified"
+                    ? "success"
+                    : runner.kyc.status === "rejected"
+                      ? "warning"
+                      : "warning"
+                }
+              >
+                KYC {runner.kyc.status}
+              </StatusPill>
+            </div>
+            <p className="mt-1 text-sm text-text-muted">{runner.campus}</p>
+            <p className="mt-2 text-sm">{runner.bio}</p>
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setPanel("personal")}
+          >
+            Edit profile
+          </Button>
+        </div>
+      </section>
+
+      <div className="mt-5 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+        <ProfileGroup
+          title="Account"
+          description="Personal and security settings"
+        >
+          <SettingButton
+            icon={<UserRound className="size-5" />}
+            label="Personal information"
+            detail="Name, email, phone and photo"
+            onClick={() => setPanel("personal")}
+          />
+          <SettingButton
+            icon={<ShieldCheck className="size-5" />}
+            label="KYC verification"
+            detail={`Student ID and identity status · ${runner.kyc.status}`}
+            onClick={() => setPanel("kyc")}
+          />
+          <SettingButton
+            icon={<MapPin className="size-5" />}
+            label="Service area"
+            detail={`${runner.campus} · ${runner.work.serviceAreas.length} active zone${runner.work.serviceAreas.length === 1 ? "" : "s"}`}
+            onClick={() => setPanel("serviceArea")}
+          />
+          <SettingButton
+            icon={<Bell className="size-5" />}
+            label="Notifications"
+            detail="Job alerts, sound and SMS"
+            onClick={() => setPanel("notifications")}
+          />
+          <SettingButton
+            icon={<LockKeyhole className="size-5" />}
+            label="Privacy and security"
+            detail={`Sign-in protection · ${runner.security.otherSessions} other sessions`}
+            onClick={() => setPanel("security")}
+          />
+        </ProfileGroup>
+        <ProfileGroup
+          title="Work & eligibility"
+          description="Transport, active services and schedule"
+        >
+          <SettingButton
+            icon={<Bike className="size-5" />}
+            label="Transport and services"
+            detail={`${runner.work.transport} · ${runner.work.services.length} active standard services`}
+            onClick={() => setPanel("work")}
+          />
+          <SettingButton
+            icon={<Fuel className="size-5" />}
+            iconTone="warning"
+            label="Gas refill eligibility"
+            detail={`Separate review · ${runner.work.gasStatus.replace("_", " ")}`}
+            onClick={() => setPanel("gas")}
+          />
+          <SettingButton
+            icon={<CalendarDays className="size-5" />}
+            label="Availability preferences"
+            detail={`${runner.work.availabilityStart}–${runner.work.availabilityEnd} · ${runner.work.serviceAreas.length} zones`}
+            onClick={() => setPanel("availability")}
+          />
+        </ProfileGroup>
+        <ProfileGroup
+          title="Payments / payout"
+          description="Earnings and payout destination"
+        >
+          <ProfileLink
+            icon={<WalletCards className="size-5" />}
+            label="Runner wallet"
+            detail="Balance, requests and payout history"
+            href={routes.runner.wallet}
+          />
+          <SettingButton
+            icon={<CreditCard className="size-5" />}
+            label="Payout account"
+            detail={`${runner.payout.bank} · •••• ${runner.payout.last4} · ${runner.payout.status}`}
+            onClick={() => setPanel("payout")}
+          />
+          <ProfileLink
+            icon={<UserRound className="size-5" />}
+            label="Buyer profile"
+            detail="Switch to your buyer account"
+            href={routes.profile}
+          />
+        </ProfileGroup>
+        <ProfileGroup
+          title="Help & support"
+          description="Assistance, safety & incident reporting"
+        >
+          <ProfileLink
+            icon={<MessageCircle className="size-5" />}
+            iconContainerClassName="grid size-10 shrink-0 place-items-center rounded-xl bg-[#edf7ef] text-[#168347]"
+            label="Messages"
+            detail="Buyer & vendor conversations"
+            href={routes.runner.messages}
+          />
+          <SettingButton
+            icon={<AlertCircle className="size-5" />}
+            iconTone="alert"
+            iconContainerClassName="grid size-10 shrink-0 place-items-center rounded-xl bg-[#fef2f2] text-[#dc2626]"
+            label="Report an Issue"
+            detail="Safety, payment or delivery problem"
+            onClick={() => setPanel("issue")}
+          />
+        </ProfileGroup>
+      </div>
+
+      {panel && (
+        <ProfileModal title={panelTitle(panel)} onClose={() => setPanel(null)}>
+          <ProfilePanelContent
+            panel={panel}
+            runner={runner}
+            dispatch={dispatch}
+            close={saveAndClose}
+          />
+        </ProfileModal>
+      )}
+    </>
+  );
+}
+
+function ProfileGroup({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="rounded-card border border-border bg-surface p-5 shadow-card">
+      <h2 className="font-medium">{title}</h2>
+      <p className="mt-1 text-sm text-text-muted">{description}</p>
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
+
+function SettingButton({
+  icon,
+  iconTone = "action",
+  iconContainerClassName,
+  label,
+  detail,
+  onClick,
+}: {
+  icon: ReactNode;
+  iconTone?: "action" | "warning" | "alert";
+  iconContainerClassName?: string;
+  label: string;
+  detail: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-17 w-full items-center gap-3 border-t border-border py-3 text-left hover:bg-surface-subtle"
+    >
+      <span
+        className={
+          iconContainerClassName ??
+          `grid size-10 shrink-0 place-items-center rounded-xl ${
+            iconTone === "warning"
+              ? "bg-warning-soft text-warning"
+              : iconTone === "alert"
+                ? "bg-[#fef2f2] text-[#dc2626]"
+                : "bg-surface-brand-soft text-action"
+          }`
+        }
+        aria-hidden="true"
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <strong className="block text-sm font-medium">{label}</strong>
+        <span className="mt-0.5 block text-xs text-text-muted sm:truncate">
+          {detail}
+        </span>
+      </span>
+      <ChevronRight
+        className="size-4 shrink-0 text-text-muted"
+        aria-hidden="true"
+      />
+    </button>
+  );
+}
+
+function ProfileLink({
+  icon,
+  iconContainerClassName,
+  label,
+  detail,
+  href,
+}: {
+  icon: ReactNode;
+  iconContainerClassName?: string;
+  label: string;
+  detail: string;
+  href: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="flex min-h-17 items-center gap-3 border-t border-border py-3 text-left hover:bg-surface-subtle"
+    >
+      <span
+        className={
+          iconContainerClassName ??
+          "grid size-10 shrink-0 place-items-center rounded-xl bg-surface-brand-soft text-action"
+        }
+        aria-hidden="true"
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <strong className="block text-sm font-medium">{label}</strong>
+        <span className="mt-0.5 block text-xs text-text-muted sm:truncate">
+          {detail}
+        </span>
+      </span>
+      <ChevronRight
+        className="size-4 shrink-0 text-text-muted"
+        aria-hidden="true"
+      />
+    </Link>
+  );
+}
+
+function panelTitle(panel: ProfilePanel) {
+  return {
+    personal: "Personal information",
+    kyc: "KYC verification",
+    notifications: "Notification preferences",
+    security: "Privacy and security",
+    work: "Transport and approved services",
+    gas: "Gas refill eligibility",
+    availability: "Availability and service areas",
+    serviceArea: "Service area and delivery zones",
+    payout: "Payout account",
+    issue: "Report an Issue",
+  }[panel];
+}
+
+function ProfileModal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    const opener =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    if (element && !element.open) {
+      if (typeof element.showModal === "function") {
+        element.showModal();
+      } else {
+        element.setAttribute("open", "true");
+      }
+      closeButton.current?.focus();
+    }
+    return () => {
+      if (element?.open) {
+        if (typeof element.close === "function") {
+          element.close();
+        } else {
+          element.removeAttribute("open");
+        }
+      }
+      opener?.focus();
+    };
+  }, []);
+
+  function keepFocusInside(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.key !== "Tab") return;
+    const focusable = Array.from(
+      event.currentTarget.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((element) => !element.hidden);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="runner-profile-modal-title"
+      onKeyDown={keepFocusInside}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      className="m-auto max-h-[calc(100dvh-2rem)] w-[min(42rem,calc(100vw-2rem))] overflow-y-auto rounded-card border border-border bg-surface p-0 text-text shadow-card backdrop:bg-text/30"
+    >
+      <div className="w-full p-5 sm:p-6">
+        <div className="flex items-center justify-between gap-4">
+          <h2 id="runner-profile-modal-title" className="text-lg font-medium">
+            {title}
+          </h2>
+          <button
+            ref={closeButton}
+            type="button"
+            onClick={onClose}
+            className="min-h-11 rounded-xl px-3 text-sm text-action"
+          >
+            Close
+          </button>
+        </div>
+        <div className="mt-5">{children}</div>
+      </div>
+    </dialog>
+  );
+}
+
+function ProfilePanelContent({
+  panel,
+  runner,
+  dispatch,
+  close,
+}: {
+  panel: ProfilePanel;
+  runner: RunnerProfileState;
+  dispatch: ReturnType<typeof useBuyerDemo>["dispatch"];
+  close: (message: string) => void;
+}) {
+  if (panel === "personal")
+    return <PersonalForm runner={runner} dispatch={dispatch} close={close} />;
+  if (panel === "kyc")
+    return <KycPanel runner={runner} dispatch={dispatch} close={close} />;
+  if (panel === "notifications")
+    return (
+      <NotificationsForm runner={runner} dispatch={dispatch} close={close} />
+    );
+  if (panel === "security")
+    return <SecurityForm runner={runner} dispatch={dispatch} close={close} />;
+  if (panel === "work")
+    return <WorkForm runner={runner} dispatch={dispatch} close={close} />;
+  if (panel === "gas")
+    return <GasPanel runner={runner} dispatch={dispatch} close={close} />;
+  if (panel === "availability")
+    return (
+      <AvailabilityForm runner={runner} dispatch={dispatch} close={close} />
+    );
+  if (panel === "serviceArea")
+    return (
+      <ServiceAreaForm runner={runner} dispatch={dispatch} close={close} />
+    );
+  if (panel === "issue") return <IssueForm close={close} />;
+  return <PayoutForm runner={runner} dispatch={dispatch} close={close} />;
+}
+
+function IssueForm({ close }: { close: (message: string) => void }) {
+  return (
+    <form
+      className="grid gap-4 text-sm"
+      onSubmit={(event) => {
+        event.preventDefault();
+        close(
+          "Your incident report has been submitted to QuickErrand operations. Support will follow up via Messages.",
+        );
+      }}
+    >
+      <p className="leading-relaxed text-text-muted">
+        Safety, custody, payment, or delivery problems are handled with priority
+        by campus operations.
+      </p>
+      <label className="text-sm">
+        Issue category
+        <select
+          name="category"
+          className={fieldClass}
+          defaultValue="Safety, payment or delivery problem"
+        >
+          <option value="Safety, payment or delivery problem">
+            Safety, payment or delivery problem
+          </option>
+          <option value="Safety or Harassment Incident">
+            Safety or Harassment Incident
+          </option>
+          <option value="Payment or Payout Problem">
+            Payment or Payout Problem
+          </option>
+          <option value="Customer or Vendor Incident">
+            Customer or Vendor Incident
+          </option>
+          <option value="Late or Missing Delivery Handover">
+            Late or Missing Delivery Handover
+          </option>
+          <option value="Other Concern">Other Concern</option>
+        </select>
+      </label>
+      <Field
+        label="Related job or order ID (optional)"
+        name="jobId"
+        required={false}
+        placeholder="e.g. QE-24021"
+      />
+      <label className="text-sm">
+        Explain what happened
+        <textarea
+          name="description"
+          required
+          placeholder="Describe the incident clearly so campus operations can intervene..."
+          className={`${fieldClass} min-h-24 py-3`}
+        />
+      </label>
+      <div className="mt-2 flex justify-end gap-2">
+        <Button type="button" variant="secondary" onClick={() => close("")}>
+          Cancel
+        </Button>
+        <Button type="submit">Submit report</Button>
+      </div>
+    </form>
+  );
+}
+
+type PanelProps = {
+  runner: RunnerProfileState;
+  dispatch: ReturnType<typeof useBuyerDemo>["dispatch"];
+  close: (message: string) => void;
+};
+
+function PersonalForm({ runner, dispatch, close }: PanelProps) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    dispatch({
+      type: "UPDATE_RUNNER_PROFILE",
+      profile: {
+        firstName: String(data.get("firstName")).trim(),
+        lastName: String(data.get("lastName")).trim(),
+        email: String(data.get("email")).trim(),
+        phone: String(data.get("phone")).trim(),
+        bio: String(data.get("bio")).trim(),
+        campus: String(data.get("campus")).trim(),
+      },
+    });
+    close("Runner personal information updated in this browser.");
+  }
+  return (
+    <form className="grid gap-4 sm:grid-cols-2" onSubmit={submit}>
+      <Field
+        label="First name"
+        name="firstName"
+        defaultValue={runner.firstName}
+      />
+      <Field label="Last name" name="lastName" defaultValue={runner.lastName} />
+      <Field
+        label="Email"
+        name="email"
+        type="email"
+        defaultValue={runner.email}
+      />
+      <Field
+        label="Phone"
+        name="phone"
+        type="tel"
+        defaultValue={runner.phone}
+      />
+      <label className="text-sm sm:col-span-2">
+        Bio / runner note
+        <textarea
+          name="bio"
+          maxLength={120}
+          defaultValue={runner.bio}
+          className={`${fieldClass} min-h-24 py-3`}
+        />
+      </label>
+      <label className="text-sm sm:col-span-2">
+        Campus service zone
+        <select
+          name="campus"
+          defaultValue={runner.campus}
+          className={fieldClass}
+        >
+          <option>ABU Samaru, Zaria</option>
+          <option>Outside service zone (preview)</option>
+        </select>
+      </label>
+      <Button type="submit" className="sm:col-span-2 sm:justify-self-start">
+        Save changes
+      </Button>
+    </form>
+  );
+}
+
+function KycPanel({ runner, dispatch, close }: PanelProps) {
+  const kyc = runner.kyc;
+  return (
+    <div className="space-y-4 text-sm">
+      <div className="rounded-xl bg-surface-subtle p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <strong>Identity and student verification</strong>
+          <StatusPill tone={kyc.status === "verified" ? "success" : "warning"}>
+            {kyc.status}
+          </StatusPill>
+        </div>
+        <p className="mt-2 leading-6 text-text-muted">
+          This is a frontend-only review state. It does not contact a
+          university, identity provider or compliance team.
+        </p>
+        {kyc.status === "rejected" && (
+          <p className="mt-2 text-danger">{kyc.rejectionReason}</p>
+        )}
+      </div>
+      <dl className="grid gap-3 rounded-xl border border-border p-4 sm:grid-cols-2">
+        <div>
+          <dt className="text-text-muted">Institution</dt>
+          <dd className="mt-1">{kyc.institution}</dd>
+        </div>
+        <div>
+          <dt className="text-text-muted">Student ID</dt>
+          <dd className="mt-1">{kyc.studentId}</dd>
+        </div>
+        <div>
+          <dt className="text-text-muted">NIN</dt>
+          <dd className="mt-1">{kyc.ninMasked}</dd>
+        </div>
+      </dl>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          dispatch({
+            type: "REQUEST_RUNNER_KYC_REVIEW",
+            studentId: String(data.get("studentId")).trim(),
+          });
+          close("KYC reverification request set to pending in this demo.");
+        }}
+      >
+        <Field
+          label="Student ID / matric number"
+          name="studentId"
+          defaultValue={kyc.studentId}
+        />
+        <p className="mt-2 text-xs text-text-muted">
+          Submitting an update changes the local demo status to pending. No
+          document is uploaded or verified.
+        </p>
+        <Button type="submit" variant="secondary" className="mt-3">
+          Submit updated details for simulated review
+        </Button>
+      </form>
+    </div>
+  );
+}
+
+function NotificationsForm({ runner, dispatch, close }: PanelProps) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        dispatch({
+          type: "UPDATE_RUNNER_NOTIFICATIONS",
+          notifications: {
+            jobAlerts: data.has("jobAlerts"),
+            sound: data.has("sound"),
+            sms: data.has("sms"),
+          },
+        });
+        close("Runner notification preferences saved.");
+      }}
+    >
+      <div className="space-y-2">
+        <CheckRow
+          name="jobAlerts"
+          label="Eligible job alerts"
+          detail="Show alerts for standard services approved on this runner profile."
+          checked={runner.notifications.jobAlerts}
+        />
+        <CheckRow
+          name="sound"
+          label="Sound"
+          detail="Play a sound for new demo job alerts."
+          checked={runner.notifications.sound}
+        />
+        <CheckRow
+          name="sms"
+          label="SMS preference"
+          detail="Record an SMS preference only; no message is sent."
+          checked={runner.notifications.sms}
+        />
+      </div>
+      <Button type="submit" className="mt-4">
+        Save preferences
+      </Button>
+    </form>
+  );
+}
+
+function SecurityForm({ runner, dispatch, close }: PanelProps) {
+  return (
+    <div>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          dispatch({
+            type: "UPDATE_RUNNER_SECURITY",
+            security: {
+              twoFactor: data.has("twoFactor"),
+              loginAlerts: data.has("loginAlerts"),
+            },
+          });
+          close(
+            "Security preferences saved locally. No identity provider was contacted.",
+          );
+        }}
+      >
+        <div className="space-y-2">
+          <CheckRow
+            name="twoFactor"
+            label="Two-step sign-in preference"
+            detail="Simulated preference only; authentication is not connected."
+            checked={runner.security.twoFactor}
+          />
+          <CheckRow
+            name="loginAlerts"
+            label="New sign-in alerts"
+            detail="Record a preference for new device or browser alerts."
+            checked={runner.security.loginAlerts}
+          />
+        </div>
+        <Button type="submit" className="mt-4">
+          Save security preferences
+        </Button>
+      </form>
+      <div className="mt-5 border-t border-border pt-4">
+        <h3 className="font-medium">Active sessions</h3>
+        <p className="mt-1 text-sm text-text-muted">
+          This browser · active now
+          <br />
+          {runner.security.otherSessions} other demo sessions
+        </p>
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={runner.security.otherSessions === 0}
+          className="mt-3"
+          onClick={() => {
+            dispatch({ type: "TERMINATE_RUNNER_SESSIONS" });
+            close("Other demo sessions signed out.");
+          }}
+        >
+          Sign out other sessions
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function WorkForm({ runner, dispatch, close }: PanelProps) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        const services = runnerServices
+          .filter(({ value }) => data.has(`service-${value}`))
+          .map(({ value }) => value);
+        dispatch({
+          type: "UPDATE_RUNNER_WORK",
+          work: {
+            transport: String(
+              data.get("transport"),
+            ) as RunnerProfileState["work"]["transport"],
+            vehiclePlate: String(data.get("vehiclePlate")).trim(),
+            services,
+          },
+        });
+        close("Transport and approved standard services updated.");
+      }}
+    >
+      <label className="text-sm">
+        Transport
+        <select
+          name="transport"
+          defaultValue={runner.work.transport}
+          className={fieldClass}
+        >
+          <option>Bicycle</option>
+          <option>Motorcycle</option>
+          <option>Car</option>
+          <option>On foot</option>
+        </select>
+      </label>
+      <div className="mt-4">
+        <Field
+          label="Vehicle plate (if applicable)"
+          name="vehiclePlate"
+          required={false}
+          defaultValue={runner.work.vehiclePlate}
+        />
+      </div>
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium">
+          Active standard services
+        </legend>
+        <p className="mt-1 text-xs text-text-muted">
+          Choose from your standard runner capabilities. Gas is excluded and
+          uses its own safety review.
+        </p>
+        <div className="mt-2 space-y-2">
+          {runnerServices.map(({ value, label }) => (
+            <CheckRow
+              key={value}
+              name={`service-${value}`}
+              label={label}
+              detail="Job-alert preference for this standard service"
+              checked={runner.work.services.includes(value)}
+            />
+          ))}
+        </div>
+      </fieldset>
+      <Button type="submit" className="mt-4">
+        Save work preferences
+      </Button>
+    </form>
+  );
+}
+
+function GasPanel({ runner, dispatch, close }: PanelProps) {
+  const status = runner.work.gasStatus;
+  return (
+    <div className="text-sm">
+      <StatusPill
+        tone={
+          status === "approved"
+            ? "success"
+            : status === "pending"
+              ? "warning"
+              : "neutral"
+        }
+      >
+        {status.replace("_", " ")}
+      </StatusPill>
+      <p className="mt-3 leading-6 text-text-muted">
+        Ordinary runner approval never grants cooking-gas work. This capability
+        requires a separate current safety qualification, approved zone,
+        provider and operations review.
+      </p>
+      <p className="mt-3 rounded-xl bg-warning-soft p-3 text-warning">
+        Expressing interest does not approve gas work and will not add gas jobs
+        to offers.
+      </p>
+      <Button
+        type="button"
+        disabled={status !== "not_qualified"}
+        className="mt-4"
+        onClick={() => {
+          dispatch({ type: "REQUEST_GAS_ELIGIBILITY" });
+          close("Gas eligibility interest recorded as pending review.");
+        }}
+      >
+        {status === "not_qualified"
+          ? "Express interest for review"
+          : status === "pending"
+            ? "Review pending"
+            : "Approved in demo state"}
+      </Button>
+    </div>
+  );
+}
+
+function CampusZonesSection({
+  availableZones,
+  setAvailableZones,
+  selectedZones,
+  setSelectedZones,
+  error,
+}: {
+  availableZones: string[];
+  setAvailableZones: Dispatch<SetStateAction<string[]>>;
+  selectedZones: string[];
+  setSelectedZones: Dispatch<SetStateAction<string[]>>;
+  error?: string;
+}) {
+  const [newZoneName, setNewZoneName] = useState("");
+  const [zoneError, setZoneError] = useState("");
+
+  function handleAddZone() {
+    const trimmed = newZoneName.trim();
+    if (!trimmed) {
+      setZoneError("Enter a zone or location name.");
+      return;
+    }
+    const exists = availableZones.some(
+      (z) => z.toLowerCase() === trimmed.toLowerCase(),
+    );
+    if (exists) {
+      const canonical = availableZones.find(
+        (z) => z.toLowerCase() === trimmed.toLowerCase(),
+      )!;
+      if (!selectedZones.includes(canonical)) {
+        setSelectedZones((prev) => [...prev, canonical]);
+      }
+      setZoneError(`"${canonical}" is already in the zones list.`);
+      return;
+    }
+    setAvailableZones((prev) => [...prev, trimmed]);
+    setSelectedZones((prev) => [...prev, trimmed]);
+    setNewZoneName("");
+    setZoneError("");
+  }
+
+  function handleRemoveZone(zoneToRemove: string) {
+    setAvailableZones((prev) => prev.filter((z) => z !== zoneToRemove));
+    setSelectedZones((prev) => prev.filter((z) => z !== zoneToRemove));
+  }
+
+  function toggleZone(zone: string) {
+    setSelectedZones((prev) =>
+      prev.includes(zone) ? prev.filter((z) => z !== zone) : [...prev, zone],
+    );
+  }
+
+  return (
+    <fieldset className="mt-4">
+      <div className="flex items-center justify-between gap-2">
+        <legend className="text-sm font-medium">Campus coverage zones</legend>
+        <span className="text-xs text-text-muted">
+          {selectedZones.length} active
+        </span>
+      </div>
+      <p className="mt-1 text-xs text-text-muted">
+        Select active delivery areas or add custom campus locations and
+        landmarks.
+      </p>
+
+      {error && (
+        <p role="alert" className="mt-2 text-xs text-danger">
+          {error}
+        </p>
+      )}
+
+      <div className="mt-3 space-y-2">
+        {availableZones.map((zone) => {
+          const isStandard = runnerZones.includes(zone);
+          const isChecked = selectedZones.includes(zone);
+          return (
+            <div
+              key={zone}
+              className={`flex min-h-14 items-center justify-between gap-3 rounded-xl border p-3 text-sm transition-colors ${
+                isChecked
+                  ? "border-action/40 bg-surface-brand-soft/20"
+                  : "border-border bg-surface"
+              }`}
+            >
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
+                <input
+                  type="checkbox"
+                  checked={isChecked}
+                  onChange={() => toggleZone(zone)}
+                  className="size-5 shrink-0 rounded border-border text-action focus:ring-action"
+                />
+                <span className="min-w-0 flex-1">
+                  <strong className="block truncate font-medium">{zone}</strong>
+                  <span className="mt-0.5 block text-xs text-text-muted">
+                    {isStandard
+                      ? "Standard campus zone"
+                      : "Custom campus location"}
+                  </span>
+                </span>
+              </label>
+              {!isStandard && (
+                <button
+                  type="button"
+                  onClick={() => handleRemoveZone(zone)}
+                  className="grid size-8 shrink-0 place-items-center rounded-lg text-text-muted hover:bg-danger-soft hover:text-danger"
+                  aria-label={`Remove custom location ${zone}`}
+                  title="Remove location"
+                >
+                  <Trash2 className="size-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-3 rounded-xl border border-dashed border-border bg-surface-subtle p-3">
+        <label
+          htmlFor="new-zone-input"
+          className="block text-xs font-medium text-text-muted"
+        >
+          Add new zone or location
+        </label>
+        <div className="mt-2 flex gap-2">
+          <input
+            id="new-zone-input"
+            type="text"
+            value={newZoneName}
+            onChange={(e) => {
+              setNewZoneName(e.target.value);
+              if (zoneError) setZoneError("");
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                handleAddZone();
+              }
+            }}
+            placeholder="e.g. Danfodio Hall, Faculty of Agriculture"
+            className="min-h-11 flex-1 rounded-xl border border-border bg-surface px-3 text-sm outline-none focus:border-action"
+          />
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={handleAddZone}
+            className="shrink-0"
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            <span>Add</span>
+          </Button>
+        </div>
+        {zoneError && <p className="mt-1.5 text-xs text-danger">{zoneError}</p>}
+      </div>
+    </fieldset>
+  );
+}
+
+function ServiceAreaForm({ runner, dispatch, close }: PanelProps) {
+  const [availableZones, setAvailableZones] = useState<string[]>(() =>
+    Array.from(new Set([...runnerZones, ...runner.work.serviceAreas])),
+  );
+  const [selectedZones, setSelectedZones] = useState<string[]>(
+    runner.work.serviceAreas,
+  );
+  const [campus, setCampus] = useState(runner.campus);
+  const [error, setError] = useState("");
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selectedZones.length) {
+      setError("Select or add at least one active campus service zone.");
+      return;
+    }
+    dispatch({
+      type: "UPDATE_RUNNER_WORK",
+      work: {
+        serviceAreas: selectedZones,
+      },
+    });
+    if (campus !== runner.campus) {
+      dispatch({
+        type: "UPDATE_RUNNER_PROFILE",
+        profile: { campus },
+      });
+    }
+    close("Service area and coverage zones updated.");
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-4 text-sm">
+      <div className="rounded-xl bg-surface-subtle p-3.5 text-text-muted">
+        <p className="font-medium text-text">Campus service operational zone</p>
+        <p className="mt-1 text-xs leading-relaxed">
+          QuickErrand dispatches jobs to runners based on registered campus and
+          selected delivery coverage zones.
+        </p>
+      </div>
+
+      <label className="block text-sm">
+        Campus
+        <select
+          value={campus}
+          onChange={(e) => setCampus(e.target.value)}
+          className={fieldClass}
+        >
+          <option>ABU Samaru, Zaria</option>
+          <option>Outside service zone (preview)</option>
+        </select>
+      </label>
+
+      {error && (
+        <p
+          role="alert"
+          className="rounded-xl bg-danger-soft p-3 text-sm text-danger"
+        >
+          {error}
+        </p>
+      )}
+
+      <CampusZonesSection
+        availableZones={availableZones}
+        setAvailableZones={setAvailableZones}
+        selectedZones={selectedZones}
+        setSelectedZones={setSelectedZones}
+      />
+
+      <div className="mt-5 flex justify-end gap-2 border-t border-border pt-4">
+        <Button type="button" variant="secondary" onClick={() => close("")}>
+          Cancel
+        </Button>
+        <Button type="submit">Save service area</Button>
+      </div>
+    </form>
+  );
+}
+
+function AvailabilityForm({ runner, dispatch, close }: PanelProps) {
+  const [error, setError] = useState("");
+  const [availableZones, setAvailableZones] = useState<string[]>(() =>
+    Array.from(new Set([...runnerZones, ...runner.work.serviceAreas])),
+  );
+  const [selectedZones, setSelectedZones] = useState<string[]>(
+    runner.work.serviceAreas,
+  );
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const start = String(data.get("start"));
+    const end = String(data.get("end"));
+    const availabilityDays = runnerDays.filter((day) => data.has(`day-${day}`));
+
+    if (start >= end) {
+      setError("Shift end must be later than shift start.");
+      return;
+    }
+    if (!availabilityDays.length || !selectedZones.length) {
+      setError("Select at least one available day and one campus zone.");
+      return;
+    }
+    dispatch({
+      type: "UPDATE_RUNNER_WORK",
+      work: {
+        availabilityStart: start,
+        availabilityEnd: end,
+        availabilityDays,
+        serviceAreas: selectedZones,
+      },
+    });
+    close("Availability hours and service areas saved.");
+  }
+
+  return (
+    <form
+      onSubmit={submit}
+      aria-describedby={error ? "availability-error" : undefined}
+    >
+      {error && (
+        <p
+          id="availability-error"
+          role="alert"
+          className="mb-4 rounded-xl bg-danger-soft p-3 text-sm text-danger"
+        >
+          {error}
+        </p>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field
+          label="Shift start"
+          name="start"
+          type="time"
+          defaultValue={runner.work.availabilityStart}
+        />
+        <Field
+          label="Shift end"
+          name="end"
+          type="time"
+          defaultValue={runner.work.availabilityEnd}
+        />
+      </div>
+      <fieldset className="mt-4">
+        <legend className="text-sm font-medium">Available days</legend>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {runnerDays.map((day) => (
+            <label
+              key={day}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm"
+            >
+              <input
+                type="checkbox"
+                name={`day-${day}`}
+                defaultChecked={runner.work.availabilityDays.includes(day)}
+              />
+              {day}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="mt-4">
+        <CampusZonesSection
+          availableZones={availableZones}
+          setAvailableZones={setAvailableZones}
+          selectedZones={selectedZones}
+          setSelectedZones={setSelectedZones}
+        />
+      </div>
+      <Button type="submit" className="mt-5">
+        Save availability
+      </Button>
+    </form>
+  );
+}
+
+function PayoutForm({ runner, dispatch, close }: PanelProps) {
+  if (runner.payout.status === "pending") {
+    return (
+      <div className="text-sm">
+        <p className="rounded-xl bg-warning-soft p-3 leading-6 text-warning">
+          The edited payout destination is pending simulated account-name
+          verification. No provider or bank has been contacted.
+        </p>
+        <p className="mt-3 text-text-muted">
+          {runner.payout.bank} · •••• {runner.payout.last4} ·{" "}
+          {runner.payout.accountName}
+        </p>
+        <Button
+          type="button"
+          className="mt-4"
+          onClick={() => {
+            dispatch({ type: "VERIFY_RUNNER_PAYOUT" });
+            close("Simulated payout destination verification completed.");
+          }}
+        >
+          Complete simulated verification
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        const accountNumber = String(data.get("accountNumber"));
+        if (!/^\d{10}$/.test(accountNumber)) return;
+        dispatch({
+          type: "UPDATE_RUNNER_PAYOUT",
+          payout: {
+            bank: String(data.get("bank")),
+            accountName: String(data.get("accountName")).trim(),
+            last4: accountNumber.slice(-4),
+            schedule: String(data.get("schedule")) as "daily" | "weekly",
+          },
+        });
+        close("Payout destination saved as pending simulated verification.");
+      }}
+    >
+      <p className="mb-4 rounded-xl bg-surface-subtle p-3 text-sm text-text-muted">
+        Current destination: {runner.payout.bank} · •••• {runner.payout.last4} ·{" "}
+        {runner.payout.status}. Only the final four new digits are retained
+        locally.
+      </p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="text-sm">
+          Bank
+          <select
+            name="bank"
+            defaultValue={runner.payout.bank}
+            className={fieldClass}
+          >
+            <option>Kuda Bank</option>
+            <option>Access Bank</option>
+            <option>GTBank</option>
+            <option>UBA</option>
+          </select>
+        </label>
+        <Field
+          label="Account holder name"
+          name="accountName"
+          defaultValue={runner.payout.accountName}
+        />
+        <Field
+          label="New 10-digit demo account number"
+          name="accountNumber"
+          inputMode="numeric"
+          pattern="[0-9]{10}"
+          maxLength={10}
+          placeholder={`Current ending ${runner.payout.last4}`}
+        />
+        <label className="text-sm">
+          Automatic payout schedule
+          <select
+            name="schedule"
+            defaultValue={runner.payout.schedule}
+            className={fieldClass}
+          >
+            <option value="daily">Daily</option>
+            <option value="weekly">Weekly (Mondays)</option>
+          </select>
+        </label>
+      </div>
+      <p className="mt-3 text-xs leading-5 text-text-muted">
+        Use fictional digits only. Saving does not verify an account or move
+        money.
+      </p>
+      <Button type="submit" className="mt-4">
+        Save payout destination
+      </Button>
+    </form>
+  );
+}
+
+function Field({
+  label,
+  name,
+  type = "text",
+  required = true,
+  ...props
+}: { label: string; name: string; type?: string; required?: boolean } & Omit<
+  ComponentProps<"input">,
+  "name" | "type" | "required"
+>) {
+  return (
+    <label className="text-sm">
+      {label}
+      <input
+        name={name}
+        type={type}
+        required={required}
+        className={fieldClass}
+        {...props}
+      />
+    </label>
+  );
+}
+
+function CheckRow({
+  name,
+  label,
+  detail,
+  checked,
+}: {
+  name: string;
+  label: string;
+  detail: string;
+  checked: boolean;
+}) {
+  return (
+    <label className="flex min-h-14 items-center justify-between gap-4 rounded-xl border border-border p-3 text-sm">
+      <span>
+        <strong className="block font-medium">{label}</strong>
+        <span className="mt-1 block text-xs text-text-muted">{detail}</span>
+      </span>
+      <input
+        type="checkbox"
+        name={name}
+        defaultChecked={checked}
+        className="size-5 shrink-0"
+      />
+    </label>
+  );
+}

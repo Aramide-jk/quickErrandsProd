@@ -1,0 +1,13 @@
+{
+  "name": "quickerrand",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.3.4",
+  "scripts": {
+    "dev:web": "pnpm --filter @quickerrand/web dev",
+    "build:web": "pnpm --filter @quickerrand/web build",
+    "lint:web": "pnpm --filter @quickerrand/web lint",
+    "typecheck:web": "pnpm --filter @quickerrand/web typecheck",
+    "test:web": "pnpm --filter @quickerrand/web test"
+  }
+}

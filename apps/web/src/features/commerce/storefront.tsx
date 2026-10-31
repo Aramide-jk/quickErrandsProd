@@ -33,7 +33,8 @@ export function Storefront({
     useBuyerDemo();
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState<Product | null>(null);
-  const [options, setOptions] = useState<string[]>([]);
+  const [selectedVariant, setSelectedVariant] = useState("");
+  const [selectedAddOns, setSelectedAddOns] = useState<string[]>([]);
   const [notice, setNotice] = useState("");
   const isKitchen = vendor.kind === "food";
   const inquiryLabel = isKitchen ? "Ask Kitchen" : "Ask Store";
@@ -50,13 +51,17 @@ export function Storefront({
   const ownCart = state.cart.filter((item) => item.vendorId === vendor.id);
   const openProduct = (product: Product) => {
     setSelected(product);
-    setOptions([]);
+    setSelectedVariant("");
+    setSelectedAddOns([]);
     dialog.current?.showModal();
   };
   const add = (product: Product, choices: string[] = []) => {
     const optionTotal =
-      product.options
-        ?.filter((option) => choices.includes(option.name))
+      [
+        ...(product.variants ?? []),
+        ...(product.addOns ?? product.options ?? []),
+      ]
+        .filter((option) => choices.includes(option.name))
         .reduce((total, option) => total + option.priceMinor, 0) ?? 0;
     addCartItem({
       id: `${product.id}-${choices.join("-") || "standard"}`,
@@ -229,7 +234,11 @@ export function Storefront({
                               <Button
                                 className="min-h-9 px-3 text-[13px] sm:text-sm"
                                 onClick={() =>
-                                  product.options?.length
+                                  (product.variants?.length ?? 0) +
+                                    (product.addOns?.length ??
+                                      product.options?.length ??
+                                      0) >
+                                  0
                                     ? openProduct(product)
                                     : add(product)
                                 }
@@ -305,47 +314,103 @@ export function Storefront({
             </button>
           </div>
           <div className="p-4 sm:p-5">
-            <fieldset>
-              <legend className="font-medium">Choose optional add-ons</legend>
-              <div className="mt-3 space-y-2">
-                {selected?.options?.map((option) => (
-                  <label
-                    key={option.name}
-                    className="flex cursor-pointer items-center justify-between rounded-xl border border-border p-3 sm:p-4"
-                  >
-                    <span>
-                      <span className="text-sm font-medium">{option.name}</span>
-                      <span className="ml-2 text-sm text-text-muted">
-                        +{formatNaira(option.priceMinor)}
+            {selected?.variants?.length ? (
+              <fieldset>
+                <legend className="font-medium">
+                  Choose a size or serving
+                </legend>
+                <div className="mt-3 space-y-2">
+                  {selected.variants.map((option) => (
+                    <label
+                      key={option.name}
+                      className="flex cursor-pointer items-center justify-between rounded-xl border border-border p-3 sm:p-4"
+                    >
+                      <span>
+                        <span className="text-sm font-medium">
+                          {option.name}
+                        </span>
+                        <span className="ml-2 text-sm text-text-muted">
+                          {option.priceMinor
+                            ? `+${formatNaira(option.priceMinor)}`
+                            : "Included"}
+                        </span>
                       </span>
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={options.includes(option.name)}
-                      onChange={(event) =>
-                        setOptions((current) =>
-                          event.target.checked
-                            ? [...current, option.name]
-                            : current.filter((name) => name !== option.name),
-                        )
-                      }
-                      className="size-5 accent-action"
-                    />
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+                      <input
+                        type="radio"
+                        name="variant"
+                        required
+                        checked={selectedVariant === option.name}
+                        onChange={() => setSelectedVariant(option.name)}
+                        className="size-5 accent-action"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+            {(selected?.addOns ?? selected?.options)?.length ? (
+              <fieldset className={selected?.variants?.length ? "mt-5" : ""}>
+                <legend className="font-medium">Choose optional add-ons</legend>
+                <div className="mt-3 space-y-2">
+                  {(selected?.addOns ?? selected?.options ?? []).map(
+                    (option) => (
+                      <label
+                        key={option.name}
+                        className="flex cursor-pointer items-center justify-between rounded-xl border border-border p-3 sm:p-4"
+                      >
+                        <span>
+                          <span className="text-sm font-medium">
+                            {option.name}
+                          </span>
+                          <span className="ml-2 text-sm text-text-muted">
+                            +{formatNaira(option.priceMinor)}
+                          </span>
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={selectedAddOns.includes(option.name)}
+                          onChange={(event) =>
+                            setSelectedAddOns((current) =>
+                              event.target.checked
+                                ? [...current, option.name]
+                                : current.filter(
+                                    (name) => name !== option.name,
+                                  ),
+                            )
+                          }
+                          className="size-5 accent-action"
+                        />
+                      </label>
+                    ),
+                  )}
+                </div>
+              </fieldset>
+            ) : null}
             <Button
-              type="submit"
+              type="button"
               className="mt-5 w-full"
-              onClick={() => selected && add(selected, options)}
+              disabled={Boolean(selected?.variants?.length && !selectedVariant)}
+              onClick={() =>
+                selected &&
+                add(
+                  selected,
+                  [selectedVariant, ...selectedAddOns].filter(Boolean),
+                )
+              }
             >
               Add to cart ·{" "}
               {selected &&
                 formatNaira(
                   selected.priceMinor +
-                    (selected.options
-                      ?.filter((item) => options.includes(item.name))
+                    ([
+                      ...(selected.variants ?? []),
+                      ...(selected.addOns ?? selected.options ?? []),
+                    ]
+                      .filter((item) =>
+                        [selectedVariant, ...selectedAddOns].includes(
+                          item.name,
+                        ),
+                      )
                       .reduce((sum, item) => sum + item.priceMinor, 0) ?? 0),
                 )}
             </Button>

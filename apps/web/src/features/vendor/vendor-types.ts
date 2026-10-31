@@ -1,12 +1,11 @@
-export type VendorBusinessType = "food" | "grocery" | "pharmacy" | "gas" | "laundry";
-export type VendorRole = "Owner" | "Manager" | "Order Staff" | "Catalog Staff" | "Finance Staff";
+export type VendorBusinessType =
+  "food" | "grocery" | "pharmacy" | "gas" | "laundry";
+export type VendorRole =
+  "Owner" | "Manager" | "Order Staff" | "Catalog Staff" | "Finance Staff";
 
 export type VendorStoreStatus = "Open" | "Busy" | "Paused" | "Closed";
 export type VendorProductStatus =
-  | "Available"
-  | "Out of stock"
-  | "Hidden"
-  | "Archived";
+  "Available" | "Out of stock" | "Hidden" | "Archived";
 export type VendorOrderStatus =
   | "Awaiting response"
   | "Awaiting buyer payment"
@@ -42,8 +41,13 @@ export interface VendorProduct {
   brand?: string;
   size?: string;
   variants?: Array<{ name: string; priceMinor: number; required?: boolean }>;
+  variantSelection?: { required: boolean };
   addOns?: Array<{ name: string; priceMinor: number }>;
-  addOnSelection?: { required: boolean; minSelections: number; maxSelections: number };
+  addOnSelection?: {
+    required: boolean;
+    minSelections: number;
+    maxSelections: number;
+  };
   preparationMinutes?: number;
   mealPeriod?: "All day" | "Breakfast" | "Lunch" | "Dinner";
   cylinderSizes?: string[];
@@ -144,12 +148,17 @@ export interface VendorOrder {
   status: VendorOrderStatus;
   detail: string;
   placedAt: string;
-  fulfillment?: "Pickup" | "QuickErrand delivery" | "Approved provider delivery";
+  fulfillment?:
+    "Pickup" | "QuickErrand delivery" | "Approved provider delivery";
   fulfillmentReadiness?: "ready" | "awaiting_dispatch" | "specialist_review";
   customerPhone?: string;
   deliveryNote?: string;
   activity?: Array<{ label: string; at: string; detail: string }>;
-  exception?: "payment_failed" | "runner_unavailable" | "stock_unavailable" | "refund_pending";
+  exception?:
+    | "payment_failed"
+    | "runner_unavailable"
+    | "stock_unavailable"
+    | "refund_pending";
 }
 
 export interface VendorQuote {
@@ -168,13 +177,24 @@ export interface VendorInquiry {
   createdAt: string;
   quote?: VendorQuote;
   unread?: boolean;
-  messages?: Array<{ id: string; author: "buyer" | "vendor"; body: string; createdAt: string }>;
+  messages?: Array<{
+    id: string;
+    author: "buyer" | "vendor";
+    body: string;
+    createdAt: string;
+  }>;
 }
 
 export interface VendorNotification {
   id: string;
   businessId: string;
-  category: "order" | "inquiry" | "payment" | "availability" | "verification" | "settlement";
+  category:
+    | "order"
+    | "inquiry"
+    | "payment"
+    | "availability"
+    | "verification"
+    | "settlement";
   title: string;
   body: string;
   createdAt: string;

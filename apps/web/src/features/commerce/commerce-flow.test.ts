@@ -1,9 +1,39 @@
 import { describe, expect, it } from "vitest";
 import { initialBuyerDemoState } from "@/lib/buyer/fixtures";
 import { buyerDemoReducer } from "@/lib/buyer/reducer";
-import { findVendor } from "./catalog";
+import {
+  availableMenuPreview,
+  findVendor,
+  productSearchText,
+  vendorMatchesFoodCategory,
+} from "./catalog";
 
 describe("buyer commerce flow", () => {
+  it("keeps MackD discoverable as an ABU quick bite with separate sizes and add-ons", () => {
+    const vendor = findVendor("campus-shawarma");
+    const mackd = vendor?.products.find((item) => item.id === "mackd");
+
+    expect(vendorMatchesFoodCategory(vendor!, "quick-bites")).toBe(true);
+    expect(
+      availableMenuPreview(vendor!, "quick-bites").map((item) => item.id),
+    ).toEqual(["mackd"]);
+    expect(mackd).toMatchObject({
+      categoryId: "quick-bites",
+      aliases: expect.arrayContaining(["MackD", "loaded bread", "suya bread"]),
+    });
+    expect(productSearchText(mackd!)).toContain("suya bread");
+    expect(mackd?.variants).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "Large", required: true }),
+      ]),
+    );
+    expect(mackd?.addOns).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "Suya filling" }),
+      ]),
+    );
+  });
+
   it("prices a customized item and adds it to the single-vendor cart", () => {
     const vendor = findVendor("mamat-kitchen");
     const product = vendor?.products.find((item) => item.id === "jollof");

@@ -294,13 +294,19 @@
   };
   const vendor = (id) => D.vendors.find((item) => item.id === id);
   const vendorArtwork = (shop) =>
-    shop.service === "food"
-      ? "jollof-chicken.webp"
-      : shop.service === "grocery"
-        ? "campus-grocery.webp"
-        : shop.service === "gas"
-          ? "catalog-gas-cylinder.webp"
-          : "campus-corner.png";
+    shop.id === "shawarma"
+      ? "chicken-shawarma.webp"
+      : shop.id === "frost"
+        ? "frost-ice-cream.png"
+        : shop.id === "mackd" || shop.id === "samaru-bakes"
+          ? "catalog-bread.webp"
+          : shop.service === "food"
+            ? "jollof-chicken.webp"
+            : shop.service === "grocery"
+              ? "campus-grocery.webp"
+              : shop.service === "gas"
+                ? "catalog-gas-cylinder.webp"
+                : "campus-corner.png";
   function businessSettings(shop) {
     if (!state.businessSettings[shop.id])
       state.businessSettings[shop.id] = {
@@ -647,11 +653,39 @@
       .join("");
     const homeVendors = [
       {
+        id: "mackd",
+        name: "Samaru MackD & Grills",
+        type: "Campus Fast Food · MackD",
+        image: "catalog-bread.webp",
+        min: "₦1,000+",
+      },
+      {
         id: "mamat",
         name: "MamaT Kitchen",
-        type: "Food & Drinks",
+        type: "Nigerian Meals & Rice",
         image: "jollof-chicken.webp",
-        min: "₦500+",
+        min: "₦700+",
+      },
+      {
+        id: "shawarma",
+        name: "Campus Shawarma",
+        type: "Shawarma & Wraps",
+        image: "chicken-shawarma.webp",
+        min: "₦800+",
+      },
+      {
+        id: "frost",
+        name: "Frost & Crumb",
+        type: "Ice Cream & Parfaits",
+        image: "frost-ice-cream.png",
+        min: "₦1,300+",
+      },
+      {
+        id: "samaru-bakes",
+        name: "Samaru Bakes & Snacks",
+        type: "Fresh Bread & Snacks",
+        image: "catalog-bread.webp",
+        min: "₦450+",
       },
       {
         id: "samaru-mart",
@@ -659,13 +693,6 @@
         type: "Groceries & Shops",
         image: "campus-grocery.webp",
         min: "₦1,000+",
-      },
-      {
-        id: "shawarma",
-        name: "Campus Shawarma",
-        type: "Food & Drinks",
-        image: "chicken-shawarma.webp",
-        min: "₦800+",
       },
     ];
     const vendorCards = homeVendors
@@ -751,11 +778,14 @@
       mamat: "jollof-chicken.webp",
       shawarma: "chicken-shawarma.webp",
       frost: "frost-ice-cream.png",
+      mackd: "catalog-bread.webp",
+      "samaru-bakes": "catalog-bread.webp",
     };
+    const photo = photos[item.id] || "catalog-bread.webp";
     const prices = buyerProducts(item).map((product) => product.price);
     const lowestPrice = prices.length ? Math.min(...prices) : null;
     return `<button type="button" class="food-vendor-card" data-vendor="${item.id}" aria-label="View ${safe(item.name)}">
-      <span class="food-vendor-card__photo"><img src="./assets/${photos[item.id]}" alt="" loading="lazy"><span class="food-vendor-card__photo-rating"><span aria-hidden="true">★</span> ${safe(item.rating)}</span></span>
+      <span class="food-vendor-card__photo"><img src="./assets/${photo}" alt="" loading="lazy"><span class="food-vendor-card__photo-rating"><span aria-hidden="true">★</span> ${safe(item.rating)}</span></span>
       <span class="food-vendor-card__content"><span class="food-vendor-card__heading"><strong>${safe(item.name)}</strong><span class="food-vendor-card__status food-vendor-card__status--${status.toLowerCase()}">${safe(status)}</span></span><span class="food-vendor-card__category">${safe(item.category)}</span>
       <span class="food-vendor-card__meta"><span><span aria-hidden="true">★</span> ${safe(item.rating)}</span><span>${lineIcon("clock", 17)} ${safe(item.eta)}</span>${status !== "Closed" ? `<span class="food-vendor-card__delivery">${lineIcon("bike", 19)} Delivery</span>` : ""}<strong>${lowestPrice === null ? "Menu unavailable" : `From ${money(lowestPrice)}`}</strong></span></span>
     </button>`;
@@ -785,6 +815,22 @@
       matches.sort((a, b) => parseInt(a.eta, 10) - parseInt(b.eta, 10));
     return `<div class="page food-page"><button class="food-page__back" type="button" data-nav="home">${lineIcon("chevron", 17)} Home</button>
       <div class="food-page__intro"><p class="eyebrow">EXPLORE CAMPUS</p><h1>Food &amp; Drinks</h1><p>From quick bites to proper meals, find what works for your day.</p></div>
+      <div class="food-page__cuisine-tags" role="group" aria-label="Quick food categories">
+        ${[
+          ["", "All Food"],
+          ["mackd", "🥖 MackD"],
+          ["shawarma", "🌯 Shawarma"],
+          ["snack", "🥐 Bakery & Snacks"],
+          ["ice cream", "🍦 Ice Cream & Parfaits"],
+          ["zobo", "🥤 Chilled Drinks"],
+          ["rice", "🍛 Meals"],
+        ]
+          .map(
+            ([q, label]) =>
+              `<button type="button" class="food-tag ${(!q && !ui.search) || (q && ui.search.toLowerCase() === q) ? "is-active" : ""}" data-action="set-food-search" data-query="${q}">${label}</button>`,
+          )
+          .join("")}
+      </div>
       <div class="food-page__toolbar"><label class="food-page__search">${lineIcon("search", 21)}<span class="sr-only">Search food vendors or products</span><input type="search" data-search-list placeholder="Search vendors or products" value="${safe(ui.search)}"></label>
       <div class="food-page__filters" role="group" aria-label="Vendor status">${["All", "Open", "Busy", "Closed"].map((filter) => `<button type="button" data-filter="${filter}" class="${ui.filter === filter ? "is-active" : ""}" aria-pressed="${ui.filter === filter}">${filter}</button>`).join("")}</div>
       <button type="button" class="food-page__more ${ui.foodFiltersOpen ? "is-active" : ""}" data-action="toggle-food-filters" aria-expanded="${ui.foodFiltersOpen}">${lineIcon("filter", 19)} Filters</button></div>
@@ -2958,7 +3004,7 @@
             `<label class="option-row"><span><input type="checkbox" name="addon" value="${index}"> ${safe(item.name)}</span><strong>+${money(item.price)}</strong></label>`,
         )
         .join("");
-      content = `<div class="modal__head">${catalogImageSrc(product.image) ? `<img class="mamat-customize__image" src="${safe(catalogImageSrc(product.image))}" alt="${safe(product.name)}">` : `<span class="product-card__emoji">${lineIcon("bag", 28)}</span>`}<div><p class="eyebrow">${safe(shop.name)}</p><h2 id="modal-title">${safe(product.name)}</h2><p>${safe(product.desc)}</p></div></div><form data-form="add-product" data-vendor="${shop.id}" data-product="${product.id}" class="stack">${product.required.length ? `<fieldset class="option-group"><legend>Choose one option *</legend>${product.required.map((item) => `<label class="option-row"><span><input type="radio" name="variant" value="${safe(item)}" required> ${safe(item)}</span><strong>${product.variantPrices?.[item] ? `+${money(product.variantPrices[item])}` : "Included"}</strong></label>`).join("")}</fieldset>` : ""}${product.optionalVariants?.length ? select("Choose an optional variant", "variant", [["", "No variant"], ...product.optionalVariants.map((item) => [item, `${item}${product.variantPrices?.[item] ? ` · +${money(product.variantPrices[item])}` : ""}`])], "", false) : ""}${addonControls ? `<fieldset class="option-group"><legend>Add something extra</legend>${addonControls}</fieldset>` : ""}${field("Quantity", "qty", "number", { required: true, min: "1", max: String(product.maxQty || 10), value: "1" })}${field("Special instructions", "instructions", "text", { placeholder: "Optional note for the vendor" })}<div class="row"><strong data-product-total aria-live="polite">${money(product.price)}</strong><button type="submit" class="button">Add to cart</button></div></form>`;
+      content = `<div class="modal__head">${catalogImageSrc(product.image) ? `<img class="mamat-customize__image" src="${safe(catalogImageSrc(product.image))}" alt="${safe(product.name)}">` : `<span class="product-card__emoji">${lineIcon("bag", 28)}</span>`}<div><p class="eyebrow">${safe(shop.name)}</p><h2 id="modal-title">${safe(product.name)}</h2><p>${safe(product.desc)}</p></div></div><form data-form="add-product" data-vendor="${shop.id}" data-product="${product.id}" class="stack">${product.required.length ? `<fieldset class="option-group"><legend>Choose Size / Option *</legend>${product.required.map((item, index) => `<label class="option-row"><span><input type="radio" name="variant" value="${safe(item)}" ${index === 0 ? "checked" : ""} required> ${safe(item)}</span><strong>${product.variantPrices?.[item] ? `+${money(product.variantPrices[item])}` : "Included"}</strong></label>`).join("")}</fieldset>` : ""}${product.optionalVariants?.length ? select("Spice & Preparation Preference", "spiceLevel", [["", "Standard Preparation"], ...product.optionalVariants.map((item) => [item, item])], "", false) : ""}${addonControls ? `<fieldset class="option-group"><legend>Add Extras</legend>${addonControls}</fieldset>` : ""}${field("Quantity", "qty", "number", { required: true, min: "1", max: String(product.maxQty || 10), value: "1" })}${field("Special instructions", "instructions", "text", { placeholder: "e.g. Warm well, no onions, extra yaji" })}<div class="row"><strong data-product-total aria-live="polite">${money(product.price)}</strong><button type="submit" class="button">Add to cart</button></div></form>`;
     } else if (modal.kind === "quote") {
       content = `<h2 id="modal-title">Create a structured quote</h2><p>Buyer approval is required before this becomes a cart item.</p><form class="stack" data-form="quote" data-id="${modal.id}">${field("Item name", "item", "text", { required: true })}${field("Price in naira", "price", "number", { required: true, min: "1" })}${field("Quantity", "qty", "number", { required: true, min: "1", value: "1" })}${field("Quote expires", "expiry", "date", { required: true, min: today() })}${select(
         "Product photo (optional)",
@@ -4150,6 +4196,11 @@
         ui.filter = "All";
         ui.foodMinRating = "any";
         ui.foodSort = "recommended";
+        render();
+        break;
+      case "set-food-search":
+        ui.search = el.dataset.query || "";
+        ui.filter = "All";
         render();
         break;
       case "toggle-food-filters":
@@ -5527,13 +5578,19 @@
       const addOns = [
         ...form.querySelectorAll('input[name="addon"]:checked'),
       ].map((input) => product.addOns[Number(input.value)]);
+      const instructions = [
+        values.spiceLevel ? `Spice: ${values.spiceLevel}` : "",
+        values.instructions?.trim(),
+      ]
+        .filter(Boolean)
+        .join(" · ");
       addProduct(
         shop,
         product,
         values.variant || "",
         addOns,
         Math.max(1, Number(values.qty)),
-        values.instructions || "",
+        instructions,
       );
       return;
     }

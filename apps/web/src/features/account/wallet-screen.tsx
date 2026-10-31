@@ -32,7 +32,7 @@ export function WalletScreen() {
       title="My Wallet"
       description="Follow payments and original-method refunds. This is not a stored-value account."
     >
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-2.5 md:gap-4 md:grid-cols-3">
         <Summary
           label="Pending refunds"
           value={formatNaira(pendingRefund)}
@@ -43,12 +43,12 @@ export function WalletScreen() {
           value={formatNaira(completedRefund)}
           note="Returned by the payment provider"
         />
-        <div className="rounded-card border border-border bg-surface-subtle p-5">
+        <div className="rounded-card border border-border bg-surface-subtle p-3.5 sm:p-5">
           <div className="flex items-center gap-2 text-text-muted">
-            <LockKeyhole size={18} />
+            <LockKeyhole className="size-4 sm:size-[18px]" />
             <p className="text-sm font-medium">QuickErrand credits</p>
           </div>
-          <p className="mt-3 text-lg font-semibold">Not enabled</p>
+          <p className="mt-2 text-base font-semibold sm:mt-3 sm:text-lg">Not enabled</p>
           <p className="mt-1 text-xs leading-5 text-text-muted">
             Available only after the legal and payment model is approved.
           </p>
@@ -144,9 +144,9 @@ function Summary({
   note: string;
 }) {
   return (
-    <div className="rounded-card border border-border bg-surface p-5 shadow-card">
+    <div className="rounded-card border border-border bg-surface p-3.5 shadow-card sm:p-5">
       <p className="text-sm text-text-muted">{label}</p>
-      <p className="mt-3 text-2xl font-semibold">{value}</p>
+      <p className="mt-2 text-xl font-semibold sm:mt-3 sm:text-2xl">{value}</p>
       <p className="mt-1 text-xs text-text-muted">{note}</p>
     </div>
   );

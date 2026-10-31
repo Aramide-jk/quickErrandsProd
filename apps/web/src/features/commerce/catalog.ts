@@ -5,14 +5,38 @@ export interface ProductOption {
   priceMinor: number;
 }
 
+export interface ProductVariant extends ProductOption {
+  required?: boolean;
+}
+
+export interface FoodCategory {
+  id: string;
+  label: string;
+  localRecommendation?: boolean;
+}
+
+export const foodCategories: FoodCategory[] = [
+  { id: "quick-bites", label: "Quick Bites", localRecommendation: true },
+  { id: "bread-bakery", label: "Bread & Bakery" },
+  { id: "snacks-pastries", label: "Snacks & Pastries" },
+  { id: "drinks", label: "Drinks" },
+  { id: "ice-cream-desserts", label: "Ice Cream & Desserts" },
+  { id: "shawarma-wraps", label: "Shawarma & Wraps" },
+  { id: "meals", label: "Meals" },
+];
+
 export interface Product {
   id: string;
   name: string;
   description: string;
   category: string;
+  categoryId?: string;
   image: string;
   priceMinor: number;
   options?: ProductOption[];
+  variants?: ProductVariant[];
+  addOns?: ProductOption[];
+  aliases?: string[];
   available?: boolean;
 }
 
@@ -29,6 +53,27 @@ export interface Vendor {
   deliveryMinor: number;
   description: string;
   products: Product[];
+}
+
+export function productSearchText(product: Product) {
+  return [product.name, product.category, ...(product.aliases ?? [])]
+    .join(" ")
+    .toLowerCase();
+}
+
+export function vendorMatchesFoodCategory(vendor: Vendor, categoryId: string) {
+  return vendor.products.some(
+    (product) =>
+      product.available !== false && product.categoryId === categoryId,
+  );
+}
+
+export function availableMenuPreview(vendor: Vendor, categoryId = "all") {
+  return vendor.products.filter(
+    (product) =>
+      product.available !== false &&
+      (categoryId === "all" || product.categoryId === categoryId),
+  );
 }
 
 export const vendors: Vendor[] = [
@@ -50,6 +95,7 @@ export const vendors: Vendor[] = [
         name: "Smoky jollof rice",
         description: "Party-style rice with vegetables.",
         category: "Rice",
+        categoryId: "meals",
         image: "/images/catalog/mamat-jollof.webp",
         priceMinor: 260000,
         options: [
@@ -62,6 +108,7 @@ export const vendors: Vendor[] = [
         name: "Fried rice",
         description: "Seasoned rice with crisp vegetables.",
         category: "Rice",
+        categoryId: "meals",
         image: "/images/catalog/mamat-fried-rice-plain.webp",
         priceMinor: 280000,
       },
@@ -70,6 +117,7 @@ export const vendors: Vendor[] = [
         name: "Pounded yam & egusi",
         description: "Smooth swallow with rich egusi soup.",
         category: "Swallow",
+        categoryId: "meals",
         image: "/images/catalog/mamat-pounded-yam.webp",
         priceMinor: 320000,
         options: [
@@ -82,6 +130,7 @@ export const vendors: Vendor[] = [
         name: "Grilled chicken",
         description: "Spiced, flame-grilled quarter chicken.",
         category: "Proteins",
+        categoryId: "meals",
         image: "/images/catalog/mamat-grilled-chicken.webp",
         priceMinor: 180000,
       },
@@ -90,6 +139,7 @@ export const vendors: Vendor[] = [
         name: "Chilled zobo",
         description: "Hibiscus drink, lightly sweetened.",
         category: "Drinks",
+        categoryId: "drinks",
         image: "/images/catalog/mamat-zobo.webp",
         priceMinor: 70000,
       },
@@ -107,7 +157,52 @@ export const vendors: Vendor[] = [
     eta: "25–35 mins",
     deliveryMinor: 80000,
     description: "Hot wraps and quick bites near main campus.",
-    products: [],
+    products: [
+      {
+        id: "mackd",
+        name: "MackD loaded bread",
+        description:
+          "ABU favourite: fresh bread, vegetables, sauce and your filling.",
+        category: "Quick Bites",
+        categoryId: "quick-bites",
+        image: "/images/chicken-shawarma.webp",
+        priceMinor: 80000,
+        aliases: ["MackD", "loaded bread", "suya bread"],
+        variants: [
+          { name: "Small", priceMinor: 0, required: true },
+          { name: "Medium", priceMinor: 40000, required: true },
+          { name: "Large", priceMinor: 90000, required: true },
+        ],
+        addOns: [
+          { name: "Suya filling", priceMinor: 50000 },
+          { name: "Extra vegetables", priceMinor: 15000 },
+          { name: "Extra sauce", priceMinor: 10000 },
+        ],
+      },
+      {
+        id: "shawarma",
+        name: "Chicken shawarma",
+        description: "Toasted wrap with chicken, vegetables and house sauce.",
+        category: "Shawarma & Wraps",
+        categoryId: "shawarma-wraps",
+        image: "/images/chicken-shawarma.webp",
+        priceMinor: 150000,
+        variants: [
+          { name: "Regular", priceMinor: 0, required: true },
+          { name: "Large", priceMinor: 50000, required: true },
+        ],
+        addOns: [{ name: "Extra chicken", priceMinor: 60000 }],
+      },
+      {
+        id: "cold-drink",
+        name: "Chilled soft drink",
+        description: "Cold drink to pair with a quick bite.",
+        category: "Drinks",
+        categoryId: "drinks",
+        image: "/images/chicken-shawarma.webp",
+        priceMinor: 40000,
+      },
+    ],
   },
   {
     id: "frost",
@@ -121,7 +216,36 @@ export const vendors: Vendor[] = [
     eta: "Opens tomorrow",
     deliveryMinor: 60000,
     description: "Cold treats and baked favourites.",
-    products: [],
+    products: [
+      {
+        id: "vanilla-cup",
+        name: "Vanilla ice cream cup",
+        description: "Cold vanilla ice cream with an optional topping.",
+        category: "Ice Cream & Desserts",
+        categoryId: "ice-cream-desserts",
+        image: "/images/catalog/frost-ice-cream.png",
+        priceMinor: 90000,
+        addOns: [{ name: "Chocolate topping", priceMinor: 20000 }],
+      },
+      {
+        id: "meat-pie",
+        name: "Fresh meat pie",
+        description: "Warm pastry from today’s bake.",
+        category: "Snacks & Pastries",
+        categoryId: "snacks-pastries",
+        image: "/images/catalog/frost-ice-cream.png",
+        priceMinor: 60000,
+      },
+      {
+        id: "bread-roll",
+        name: "Fresh bread roll",
+        description: "Soft bakery roll, baked today.",
+        category: "Bread & Bakery",
+        categoryId: "bread-bakery",
+        image: "/images/catalog/catalog-bread.webp",
+        priceMinor: 35000,
+      },
+    ],
   },
   {
     id: "samaru",

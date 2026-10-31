@@ -605,3 +605,46 @@ button.profile-page__row:hover { background: #f8fbf9; }
   .profile-page__row--field { flex-wrap: wrap; }
   .profile-page__row--field select { width: 100%; max-width: none; margin-left: 46px; }
 }
+
+
+/* Quick food category chips */
+.food-page__cuisine-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 3px 0 14px;
+  margin-bottom: 4px;
+  scrollbar-width: none;
+}
+.food-page__cuisine-tags::-webkit-scrollbar {
+  display: none;
+}
+.food-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border: 1px solid #dce4de;
+  border-radius: 22px;
+  background: #fff;
+  color: #3b4d61;
+  font-size: .84rem;
+  font-weight: 550;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .03);
+  transition: all .15s ease;
+}
+.food-tag:hover {
+  border-color: #9eccad;
+  background: #f4fbf6;
+  color: #168347;
+}
+.food-tag.is-active {
+  border-color: #168347;
+  background: #edf7ef;
+  color: #168347;
+  font-weight: 620;
+  box-shadow: 0 2px 8px rgba(22, 131, 71, .12);
+}

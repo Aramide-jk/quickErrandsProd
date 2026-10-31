@@ -6,7 +6,14 @@ import Link from "next/link";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { BuyerPage } from "@/components/layout/buyer-page";
 import { routes } from "@/lib/routes";
-import { vendors, type VendorKind } from "./catalog";
+import {
+  availableMenuPreview,
+  foodCategories,
+  productSearchText,
+  vendorMatchesFoodCategory,
+  vendors,
+  type VendorKind,
+} from "./catalog";
 
 export function VendorDirectory({ kind }: { kind: VendorKind }) {
   const urlQuery = useSyncExternalStore(
@@ -17,19 +24,23 @@ export function VendorDirectory({ kind }: { kind: VendorKind }) {
   const [queryOverride, setQueryOverride] = useState<string | null>(null);
   const query = queryOverride ?? urlQuery;
   const [status, setStatus] = useState("All");
+  const [category, setCategory] = useState("all");
+  const food = kind === "food";
   const available = useMemo(
     () =>
       vendors.filter(
         (vendor) =>
           vendor.kind === kind &&
           (status === "All" || vendor.status === status) &&
-          `${vendor.name} ${vendor.category} ${vendor.products.map((product) => product.name).join(" ")}`
+          (!food ||
+            category === "all" ||
+            vendorMatchesFoodCategory(vendor, category)) &&
+          `${vendor.name} ${vendor.category} ${vendor.products.map(productSearchText).join(" ")}`
             .toLowerCase()
             .includes(query.toLowerCase()),
       ),
-    [kind, query, status],
+    [category, food, kind, query, status],
   );
-  const food = kind === "food";
   return (
     <BuyerPage
       eyebrow="Explore campus"
@@ -71,6 +82,32 @@ export function VendorDirectory({ kind }: { kind: VendorKind }) {
           ))}
         </div>
       </div>
+      {food && (
+        <section className="mt-4" aria-label="Browse food categories">
+          <div className="flex gap-2 overflow-x-auto pb-1">
+            <button
+              type="button"
+              aria-pressed={category === "all"}
+              onClick={() => setCategory("all")}
+              className={`min-h-10 shrink-0 rounded-xl border px-4 text-sm ${category === "all" ? "border-border-strong bg-surface-brand-soft text-action" : "border-border bg-surface text-text-muted"}`}
+            >
+              All food
+            </button>
+            {foodCategories.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={category === item.id}
+                onClick={() => setCategory(item.id)}
+                className={`min-h-10 shrink-0 rounded-xl border px-4 text-sm ${category === item.id ? "border-border-strong bg-surface-brand-soft text-action" : "border-border bg-surface text-text-muted"}`}
+              >
+                {item.label}
+                {item.localRecommendation ? " · ABU picks" : ""}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
       {available.length ? (
         <div className="mt-6 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
           {available.map((vendor) => (
@@ -113,6 +150,14 @@ export function VendorDirectory({ kind }: { kind: VendorKind }) {
                       : `Delivery from ₦${vendor.deliveryMinor / 100}`}
                   </span>
                 </div>
+                {food && availableMenuPreview(vendor, category).length > 0 && (
+                  <p className="mt-3 line-clamp-2 text-xs leading-5 text-text-muted">
+                    {availableMenuPreview(vendor, category)
+                      .slice(0, 3)
+                      .map((product) => product.name)
+                      .join(" · ")}
+                  </p>
+                )}
               </div>
             </Link>
           ))}

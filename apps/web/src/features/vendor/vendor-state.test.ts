@@ -15,7 +15,9 @@ describe("vendor workspace safeguards", () => {
     const readyForRunner = {
       ...vendorWorkspaceSeed,
       orders: vendorWorkspaceSeed.orders.map((order) =>
-        order.id === "VO-24008" ? { ...order, status: "Ready for pickup" as const } : order,
+        order.id === "VO-24008"
+          ? { ...order, status: "Ready for pickup" as const }
+          : order,
       ),
     };
 
@@ -30,8 +32,14 @@ describe("vendor workspace safeguards", () => {
       status: "Completed",
     });
 
-    expect(handedToQuickErrand.orders.find((order) => order.id === "VO-24008")?.status).toBe("In fulfilment");
-    expect(attemptedCompletion.orders.find((order) => order.id === "VO-24008")?.status).toBe("In fulfilment");
+    expect(
+      handedToQuickErrand.orders.find((order) => order.id === "VO-24008")
+        ?.status,
+    ).toBe("In fulfilment");
+    expect(
+      attemptedCompletion.orders.find((order) => order.id === "VO-24008")
+        ?.status,
+    ).toBe("In fulfilment");
   });
 
   it("allows an authorized vendor to record a buyer's pickup", () => {
@@ -39,7 +47,11 @@ describe("vendor workspace safeguards", () => {
       ...vendorWorkspaceSeed,
       orders: vendorWorkspaceSeed.orders.map((order) =>
         order.id === "VO-24008"
-          ? { ...order, fulfillment: "Pickup" as const, status: "Ready for pickup" as const }
+          ? {
+              ...order,
+              fulfillment: "Pickup" as const,
+              status: "Ready for pickup" as const,
+            }
           : order,
       ),
     };
@@ -50,11 +62,15 @@ describe("vendor workspace safeguards", () => {
       status: "Completed",
     });
 
-    expect(next.orders.find((order) => order.id === "VO-24008")?.status).toBe("Completed");
+    expect(next.orders.find((order) => order.id === "VO-24008")?.status).toBe(
+      "Completed",
+    );
   });
 
   it("rejects catalog changes outside the active business", () => {
-    const grocery = vendorWorkspaceSeed.businesses.find((business) => business.id === "samaru-provisions")!;
+    const grocery = vendorWorkspaceSeed.businesses.find(
+      (business) => business.id === "samaru-provisions",
+    )!;
     const next = reduce(vendorWorkspaceSeed, {
       type: "SAVE_PRODUCT",
       businessId: grocery.id,
@@ -65,7 +81,10 @@ describe("vendor workspace safeguards", () => {
   });
 
   it("lets an approved gas station set storefront status without enabling ordinary runner delivery", () => {
-    const gasWorkspace = reduce(vendorWorkspaceSeed, { type: "SELECT_BUSINESS", id: "safe-gas" });
+    const gasWorkspace = reduce(vendorWorkspaceSeed, {
+      type: "SELECT_BUSINESS",
+      id: "safe-gas",
+    });
     const next = reduce(gasWorkspace, {
       type: "SET_STORE_STATUS",
       businessId: "safe-gas",
@@ -78,15 +97,24 @@ describe("vendor workspace safeguards", () => {
   });
 
   it("keeps restricted pharmacy products hidden", () => {
-    const pharmacy = vendorWorkspaceSeed.businesses.find((business) => business.id === "wellcare-pharmacy")!;
-    const next = reduce({ ...vendorWorkspaceSeed, selectedBusinessId: pharmacy.id }, {
-      type: "SET_PRODUCT_STATUS",
-      businessId: pharmacy.id,
-      productId: "restricted-medicine",
-      status: "Available",
-    });
+    const pharmacy = vendorWorkspaceSeed.businesses.find(
+      (business) => business.id === "wellcare-pharmacy",
+    )!;
+    const next = reduce(
+      { ...vendorWorkspaceSeed, selectedBusinessId: pharmacy.id },
+      {
+        type: "SET_PRODUCT_STATUS",
+        businessId: pharmacy.id,
+        productId: "restricted-medicine",
+        status: "Available",
+      },
+    );
 
-    expect(next.businesses.find((business) => business.id === pharmacy.id)?.products.find((item) => item.id === "restricted-medicine")?.status).toBe("Hidden");
+    expect(
+      next.businesses
+        .find((business) => business.id === pharmacy.id)
+        ?.products.find((item) => item.id === "restricted-medicine")?.status,
+    ).toBe("Hidden");
   });
 
   it("keeps approved-provider gas handover outside vendor completion", () => {
@@ -94,7 +122,13 @@ describe("vendor workspace safeguards", () => {
       ...vendorWorkspaceSeed,
       selectedBusinessId: "safe-gas",
       orders: vendorWorkspaceSeed.orders.map((order) =>
-        order.id === "VO-24056" ? { ...order, status: "Ready for return" as const, payment: "Payment confirmed" as const } : order,
+        order.id === "VO-24056"
+          ? {
+              ...order,
+              status: "Ready for return" as const,
+              payment: "Payment confirmed" as const,
+            }
+          : order,
       ),
     };
     const next = reduce(gasReadyForReturn, {
@@ -103,18 +137,60 @@ describe("vendor workspace safeguards", () => {
       status: "Completed",
     });
 
-    expect(next.orders.find((order) => order.id === "VO-24056")?.status).toBe("Ready for return");
+    expect(next.orders.find((order) => order.id === "VO-24056")?.status).toBe(
+      "Ready for return",
+    );
   });
 
   it("prevents order staff from changing operating hours", () => {
-    const orderStaffWorkspace = reduce(vendorWorkspaceSeed, { type: "SET_ACTIVE_ROLE", role: "Order Staff" });
-    const hours = vendorWorkspaceSeed.businesses[0].hours.map((day) => ({ ...day, open: "06:00" }));
+    const orderStaffWorkspace = reduce(vendorWorkspaceSeed, {
+      type: "SET_ACTIVE_ROLE",
+      role: "Order Staff",
+    });
+    const hours = vendorWorkspaceSeed.businesses[0].hours.map((day) => ({
+      ...day,
+      open: "06:00",
+    }));
     const next = reduce(orderStaffWorkspace, {
       type: "SAVE_HOURS",
       businessId: "mamat",
       hours,
     });
 
-    expect(next.businesses.find((business) => business.id === "mamat")?.hours).toEqual(vendorWorkspaceSeed.businesses[0].hours);
+    expect(
+      next.businesses.find((business) => business.id === "mamat")?.hours,
+    ).toEqual(vendorWorkspaceSeed.businesses[0].hours);
+  });
+
+  it("keeps one food business menu organised across food categories with MackD sizes and extras", () => {
+    const kitchen = vendorWorkspaceSeed.businesses.find(
+      (business) => business.id === "mamat",
+    )!;
+    const mackd = kitchen.products.find(
+      (product) => product.id === "mackd-suya",
+    );
+
+    expect(kitchen.type).toBe("food");
+    expect(kitchen.categories.map((category) => category.id)).toEqual(
+      expect.arrayContaining([
+        "quick-bites",
+        "bread-bakery",
+        "snacks",
+        "drinks",
+        "ice-cream-desserts",
+      ]),
+    );
+    expect(mackd).toMatchObject({
+      categoryId: "quick-bites",
+      status: "Available",
+      variantSelection: { required: true },
+      addOnSelection: { required: false, minSelections: 0, maxSelections: 3 },
+    });
+    expect(mackd?.variants?.map((variant) => variant.name)).toEqual([
+      "Small",
+      "Medium",
+      "Large",
+    ]);
+    expect(mackd?.addOns?.map((addOn) => addOn.name)).toContain("Extra suya");
   });
 });

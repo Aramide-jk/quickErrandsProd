@@ -11,6 +11,8 @@ import {
   ClipboardList,
   Clock3,
   CreditCard,
+  Bike,
+  Fuel,
   House,
   LockKeyhole,
   LogOut,
@@ -34,11 +36,11 @@ import {
 } from "react";
 import { BuyerPage } from "@/components/layout/buyer-page";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { FormField, TextArea, TextInput } from "@/components/ui/form-field";
+import { FormField, SelectInput, TextArea, TextInput } from "@/components/ui/form-field";
 import { useBuyerDemo } from "@/features/buyer-state/buyer-demo-provider";
 import { formatNaira } from "@/lib/buyer/format";
 import { routes } from "@/lib/routes";
-import type { SavedPlace } from "@/lib/buyer/types";
+import type { RunnerApplication, RunnerService, SavedPlace } from "@/lib/buyer/types";
 
 type Panel =
   | "payment"
@@ -366,11 +368,39 @@ export function ProfileScreen() {
                 <ButtonLink variant="secondary" href={routes.runner.dashboard}>
                   Switch to Runner <ChevronRight className="size-4" />
                 </ButtonLink>
+              ) : profile.runnerApplication?.status === "submitted" || profile.runnerApplication?.status === "under_review" ? (
+                <div className="rounded-xl bg-warning-soft px-3 py-2 text-right text-xs text-text-muted">
+                  <p className="font-medium text-text">{profile.runnerApplication.status === "submitted" ? "Application submitted" : "Application under review"}</p>
+                  <p className="mt-0.5">We will notify you after verification.</p>
+                </div>
+              ) : profile.runnerApplication?.status === "changes_requested" || profile.runnerApplication?.status === "rejected" ? (
+                <Button variant="secondary" onClick={() => setPanel("runner")}>
+                  {profile.runnerApplication.status === "changes_requested" ? "Update application" : "Apply again"} <ChevronRight className="size-4" />
+                </Button>
               ) : (
                 <Button variant="secondary" onClick={() => setPanel("runner")}>
                   Become a Runner <ChevronRight className="size-4" />
                 </Button>
               )}
+            </div>
+          </section>
+
+          <section className="rounded-card border border-border bg-surface p-5 sm:p-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3">
+                <span className="grid size-11 place-items-center rounded-full bg-surface-brand-soft text-action">
+                  <Building2 className="size-5" />
+                </span>
+                <div>
+                  <h2 className="font-semibold">Grow as a Vendor</h2>
+                  <p className="mt-1 text-sm text-text-muted">
+                    Apply to sell food, drinks, snacks, bakery items and more.
+                  </p>
+                </div>
+              </div>
+              <ButtonLink variant="secondary" href={routes.vendor.apply}>
+                Become a Vendor <ChevronRight className="size-4" />
+              </ButtonLink>
             </div>
           </section>
 
@@ -717,17 +747,25 @@ export function ProfileScreen() {
           </form>
         </ProfileDialog>
       )}
-      {panel && panel !== "issue" && (
+      {panel === "runner" && (
+        <RunnerApplicationDialog
+          profile={profile}
+          close={() => setPanel(null)}
+          submit={(application) => {
+            dispatch({
+              type: "SUBMIT_RUNNER_APPLICATION",
+              application,
+              submittedAt: new Date().toISOString(),
+            });
+            setPanel(null);
+            setNotice("Runner application submitted for verification.");
+          }}
+        />
+      )}
+      {panel && panel !== "issue" && panel !== "runner" && (
         <InfoDialog
           panel={panel}
           close={() => setPanel(null)}
-          onRunner={() => {
-            dispatch({ type: "UPDATE_PROFILE", profile: { isRunner: true } });
-            setPanel(null);
-            setNotice(
-              "Runner application submitted in this demo. Your account is now ready to switch.",
-            );
-          }}
         />
       )}
     </BuyerPage>
@@ -903,14 +941,92 @@ function ProfileDialog({
     </dialog>
   );
 }
+
+function RunnerApplicationDialog({
+  profile,
+  close,
+  submit,
+}: {
+  profile: { firstName: string; lastName: string; email: string; phone: string; campus: string; runnerApplication?: RunnerApplication };
+  close: () => void;
+  submit: (application: Omit<RunnerApplication, "status" | "submittedAt">) => void;
+}) {
+  const application = profile.runnerApplication;
+  const [step, setStep] = useState(0);
+  const [error, setError] = useState("");
+  const [studentId, setStudentId] = useState(application?.studentId ?? "");
+  const [transport, setTransport] = useState<RunnerApplication["transport"]>(application?.transport ?? "On foot");
+  const [servicesSelected, setServicesSelected] = useState<RunnerService[]>(application?.services ?? []);
+  const [zones, setZones] = useState<string[]>(application?.zones ?? []);
+  const [profilePhoto, setProfilePhoto] = useState(application?.profilePhoto ?? "");
+  const [identityType, setIdentityType] = useState<RunnerApplication["identityDocument"]["type"]>(application?.identityDocument.type ?? "Student ID Card");
+  const [identityDocument, setIdentityDocument] = useState(application?.identityDocument ?? null);
+  const [transportDocument, setTransportDocument] = useState(application?.transportDocument ?? null);
+  const [gasOptIn, setGasOptIn] = useState(application?.gasOptIn ?? false);
+  const [ageConfirmed, setAgeConfirmed] = useState(application?.ageConfirmed ?? false);
+  const [safetyAcknowledged, setSafetyAcknowledged] = useState(application?.safetyAcknowledged ?? false);
+  const [termsAccepted, setTermsAccepted] = useState(application?.termsAccepted ?? false);
+  const services: Array<{ value: RunnerService; label: string }> = [
+    { value: "food", label: "Food delivery" },
+    { value: "grocery", label: "Groceries & shops" },
+    { value: "package", label: "Send package" },
+    { value: "errand", label: "Custom errands" },
+  ];
+  const operatingZones = ["Main Campus & Faculties", "Hostels & Residential Halls", "Samaru North Gate & Ribadu Area", "Kashim Ibrahim Library Complex"];
+  const vehicleDocumentRequired = transport === "Motorcycle" || transport === "Car";
+  const steps = ["Personal information", "Work preferences", "Verification & safety", "Review & submit"];
+  function toggle<T>(value: T, values: T[], setValues: (next: T[]) => void) { setValues(values.includes(value) ? values.filter((item) => item !== value) : [...values, value]); }
+  function readFile(file: File | undefined, target: "photo" | "identity" | "transport") {
+    if (!file) return;
+    if (!file.type.startsWith("image/") || file.size > 2_000_000) { setError("Use a clear image smaller than 2 MB."); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const preview = String(reader.result);
+      if (target === "photo") setProfilePhoto(preview);
+      if (target === "identity") setIdentityDocument({ type: identityType, fileName: file.name, preview });
+      if (target === "transport") setTransportDocument({ fileName: file.name, preview });
+    };
+    reader.readAsDataURL(file);
+  }
+  function validate(currentStep: number) {
+    if (currentStep === 0 && (!studentId.trim() || !profilePhoto)) return "Add your student ID and a profile photo.";
+    if (currentStep === 1 && (!servicesSelected.length || !zones.length || (vehicleDocumentRequired && !transportDocument))) return vehicleDocumentRequired ? "Choose services and zones, then upload the required transport document." : "Choose at least one service and operating zone.";
+    if (currentStep === 2 && (!identityDocument || !ageConfirmed || !termsAccepted || (gasOptIn && !safetyAcknowledged))) return "Add one identity document and complete the required eligibility acknowledgements.";
+    return "";
+  }
+  function next() { const issue = validate(step); if (issue) { setError(issue); return; } setError(""); setStep((current) => Math.min(3, current + 1)); }
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const issue = validate(0) || validate(1) || validate(2);
+    if (issue || !identityDocument) { setError(issue || "Add your identity document."); return; }
+    submit({ studentId: studentId.trim(), transport, services: servicesSelected, gasOptIn, safetyAcknowledged, ageConfirmed, termsAccepted, zones, profilePhoto, identityDocument: { ...identityDocument, type: identityType }, ...(transportDocument ? { transportDocument } : {}) });
+  }
+  return <ProfileDialog title="Become a Runner" close={close}>
+    <div className="flex gap-1 overflow-x-auto pb-1">{steps.map((label, index) => <button key={label} type="button" onClick={() => index < step && setStep(index)} className={`min-h-8 shrink-0 rounded-lg px-2 text-xs ${index === step ? "bg-surface-brand-soft text-action" : index < step ? "text-text-muted" : "text-text-muted/60"}`}>{index + 1}. {label}</button>)}</div>
+    {application?.reviewNote && <p className="mt-3 rounded-xl border border-warning/20 bg-warning-soft p-3 text-xs leading-5 text-text-muted"><strong className="text-text">Reviewer note:</strong> {application.reviewNote}</p>}
+    <form className="mt-4 grid gap-4" onSubmit={handleSubmit}>
+      {step === 0 && <><p className="text-sm leading-6 text-text-muted">Your verified buyer details are reused for this application.</p><div className="rounded-xl border border-border bg-surface-subtle p-3 text-sm"><p className="font-medium">{profile.firstName} {profile.lastName}</p><p className="mt-1 text-xs text-text-muted">{profile.phone} · {profile.campus}</p></div><FormField label="Student ID"><TextInput value={studentId} onChange={(event) => setStudentId(event.target.value)} placeholder="e.g. ABU/SCI/2024/0123" required /></FormField><UploadField label="Profile picture" value={profilePhoto} fileName={profilePhoto ? "Profile photo selected" : "No image selected"} onFile={(file) => readFile(file, "photo")} onRemove={() => setProfilePhoto("")} /></>}
+      {step === 1 && <><FormField label="Transport"><SelectInput value={transport} onChange={(event) => setTransport(event.target.value as RunnerApplication["transport"])}><option>On foot</option><option>Bicycle</option><option>Motorcycle</option><option>Car</option></SelectInput></FormField><fieldset><legend className="text-sm font-medium">Services you can handle</legend><div className="mt-2 grid gap-2 sm:grid-cols-2">{services.map((service) => <label key={service.value} className="flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm"><input type="checkbox" checked={servicesSelected.includes(service.value)} onChange={() => toggle(service.value, servicesSelected, setServicesSelected)} className="size-4 accent-action" />{service.label}</label>)}</div></fieldset><fieldset><legend className="text-sm font-medium">Preferred operating zones</legend><div className="mt-2 grid gap-2">{operatingZones.map((zone) => <label key={zone} className="flex min-h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm"><input type="checkbox" checked={zones.includes(zone)} onChange={() => toggle(zone, zones, setZones)} className="size-4 accent-action" />{zone}</label>)}</div></fieldset>{vehicleDocumentRequired && <UploadField label="Transport document" hint="Vehicle registration, rider permit, or other applicable evidence." value={transportDocument?.preview ?? ""} fileName={transportDocument?.fileName ?? "No document selected"} onFile={(file) => readFile(file, "transport")} onRemove={() => setTransportDocument(null)} />}</>}
+      {step === 2 && <><FormField label="Identity document type"><SelectInput value={identityType} onChange={(event) => { const nextType = event.target.value as RunnerApplication["identityDocument"]["type"]; setIdentityType(nextType); setIdentityDocument(null); }}><option>Student ID Card</option><option>National ID</option></SelectInput></FormField><UploadField label={`Clear ${identityType} image`} hint="Only one identity document is required." value={identityDocument?.preview ?? ""} fileName={identityDocument?.fileName ?? "No document selected"} onFile={(file) => readFile(file, "identity")} onRemove={() => setIdentityDocument(null)} /><label className="flex gap-2 text-xs leading-5"><input type="checkbox" checked={ageConfirmed} onChange={(event) => setAgeConfirmed(event.target.checked)} className="mt-0.5 size-4 accent-action" />I confirm I am at least 18 years old.</label><section className="rounded-xl border border-warning/20 bg-warning-soft p-3"><div className="flex gap-2"><Fuel className="mt-0.5 size-4 shrink-0 text-warning" /><div><p className="text-sm font-medium">Gas-refill qualification</p><p className="mt-1 text-xs leading-5 text-text-muted">Optional and never enabled by default. It requires separate specialist verification.</p></div></div><label className="mt-3 flex gap-2 text-xs leading-5"><input type="checkbox" checked={gasOptIn} onChange={(event) => setGasOptIn(event.target.checked)} className="mt-0.5 size-4 accent-action" />I want to be considered for gas-refill work.</label>{gasOptIn && <label className="mt-2 flex gap-2 text-xs leading-5"><input type="checkbox" checked={safetyAcknowledged} onChange={(event) => setSafetyAcknowledged(event.target.checked)} className="mt-0.5 size-4 accent-action" />I understand extra safety training and specialist approval are required.</label>}</section><label className="flex gap-2 text-xs leading-5"><input type="checkbox" checked={termsAccepted} onChange={(event) => setTermsAccepted(event.target.checked)} className="mt-0.5 size-4 accent-action" />I agree to the Runner Terms, safety rules, and verification checks.</label></>}
+      {step === 3 && <section className="grid gap-3 rounded-xl border border-border bg-surface-subtle p-3 text-sm"><p className="font-medium">Review your application</p><ReviewLine label="Applicant" value={`${profile.firstName} ${profile.lastName} · ${profile.phone}`} /><ReviewLine label="Student ID" value={studentId} /><ReviewLine label="Transport" value={transport} /><ReviewLine label="Services" value={servicesSelected.map((item) => services.find((service) => service.value === item)?.label).join(", ")} /><ReviewLine label="Zones" value={zones.join(", ")} /><ReviewLine label="Identity" value={identityDocument?.fileName ?? "Missing"} /><ReviewLine label="Gas refill" value={gasOptIn ? "Requested — separate specialist review" : "Not requested"} /><p className="border-t border-border pt-3 text-xs leading-5 text-text-muted">Identity documents are visible only to authorized verification reviewers in this frontend preview. Production storage requires encrypted, access-controlled backend handling.</p></section>}
+      {error && <p role="alert" className="rounded-xl border border-danger/20 bg-danger-soft p-3 text-xs text-danger">{error}</p>}
+      <div className="flex justify-between gap-2"><Button type="button" variant="secondary" onClick={step === 0 ? close : () => { setError(""); setStep((current) => current - 1); }}>{step === 0 ? "Cancel" : "Back"}</Button>{step < 3 ? <Button type="button" onClick={next}>Continue</Button> : <Button><Bike className="size-4" />Submit application</Button>}</div>
+    </form>
+  </ProfileDialog>;
+}
+
+function UploadField({ label, hint, value, fileName, onFile, onRemove }: { label: string; hint?: string; value: string; fileName: string; onFile: (file?: File) => void; onRemove: () => void }) {
+  return <FormField label={label} hint={hint}><div className="flex flex-wrap items-center gap-3 rounded-xl border border-border p-3"><span className="grid size-12 place-items-center overflow-hidden rounded-lg bg-surface-brand-soft text-action">{value ? <Image src={value} alt="Selected document preview" width={48} height={48} unoptimized className="size-12 object-cover" /> : <Camera className="size-5" />}</span><div className="min-w-0 flex-1"><p className="truncate text-xs text-text-muted">{fileName}</p><p className="mt-1 text-[11px] text-text-muted">Image files only · max 2 MB</p></div><label className="cursor-pointer rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-surface-subtle">{value ? "Replace" : "Upload"}<input className="sr-only" type="file" accept="image/*" onChange={(event) => onFile(event.target.files?.[0])} /></label>{value && <button type="button" className="text-xs text-danger" onClick={onRemove}>Remove</button>}</div></FormField>;
+}
+
+function ReviewLine({ label, value }: { label: string; value: string }) { return <div className="grid gap-1 sm:grid-cols-[9rem_1fr]"><span className="text-xs text-text-muted">{label}</span><span className="text-sm">{value || "Missing"}</span></div>; }
+
 function InfoDialog({
   panel,
   close,
-  onRunner,
 }: {
   panel: Exclude<Panel, "issue">;
   close: () => void;
-  onRunner: () => void;
 }) {
   const copy: Record<
     Exclude<Panel, "issue">,
@@ -957,9 +1073,6 @@ function InfoDialog({
         <Button variant="secondary" onClick={close}>
           Close
         </Button>
-        {panel === "runner" && (
-          <Button onClick={onRunner}>Start application</Button>
-        )}
         {panel === "support" && (
           <ButtonLink href={routes.messages}>Open messages</ButtonLink>
         )}

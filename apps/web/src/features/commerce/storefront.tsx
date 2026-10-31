@@ -75,6 +75,9 @@ export function Storefront({
       options: choices,
     });
     setNotice(`${product.name} added to cart.`);
+    dialog.current?.close();
+    setSelectedVariant("");
+    setSelectedAddOns([]);
   };
   return (
     <BuyerPage

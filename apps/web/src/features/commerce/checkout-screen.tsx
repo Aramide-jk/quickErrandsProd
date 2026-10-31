@@ -9,6 +9,7 @@ import {
   CreditCard,
   Heart,
   Info,
+  Map as MapIcon,
   MapPin,
   PackageCheck,
   Pencil,
@@ -20,6 +21,12 @@ import {
   UserRound,
   Zap,
 } from "lucide-react";
+import { InteractiveCampusMap } from "@/components/maps/interactive-campus-map";
+import {
+  searchLandmarks,
+  buildRoutePreview,
+  formatDistance,
+} from "@/lib/location/abu-landmarks";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { BuyerPage } from "@/components/layout/buyer-page";
@@ -142,6 +149,36 @@ export function CheckoutScreen() {
   )
     ? (selectedPlaceOverride ?? "")
     : (defaultPlace?.id ?? "");
+  const [showDeliveryMap, setShowDeliveryMap] = useState(false);
+  const currentDeliveryPlace = state.profile.places.find(
+    (place) => place.id === selectedPlaceId,
+  );
+  const vendorCoords = useMemo(() => {
+    if (!vendor) return searchLandmarks("samaru market")[0]?.coordinates;
+    const match =
+      searchLandmarks(vendor.name)[0] || searchLandmarks(vendor.category)[0];
+    return match?.coordinates || searchLandmarks("samaru market")[0]?.coordinates;
+  }, [vendor]);
+  const deliveryCoords = useMemo(() => {
+    if (!currentDeliveryPlace)
+      return searchLandmarks("suleiman hall")[0]?.coordinates;
+    const match =
+      (currentDeliveryPlace.landmark &&
+        searchLandmarks(currentDeliveryPlace.landmark)[0]) ||
+      searchLandmarks(currentDeliveryPlace.address)[0];
+    return (
+      match?.coordinates || searchLandmarks("suleiman hall")[0]?.coordinates
+    );
+  }, [currentDeliveryPlace]);
+  const checkoutRoute = useMemo(() => {
+    if (!vendorCoords || !deliveryCoords) return null;
+    return buildRoutePreview(
+      vendorCoords,
+      deliveryCoords,
+      vendor?.name || "Vendor Store",
+      currentDeliveryPlace?.label || "Delivery Point",
+    );
+  }, [vendorCoords, deliveryCoords, vendor, currentDeliveryPlace]);
   const phone = phoneOverride ?? state.profile.phone;
   const deliveryMinor = isDelivery ? (vendor?.deliveryMinor ?? 0) : 0;
   const urgencyMinor = isDelivery && urgent ? URGENCY_FEE_MINOR : 0;
@@ -443,13 +480,23 @@ export function CheckoutScreen() {
               title="Delivery location"
               description="Choose a saved place or add a delivery address."
               action={
-                <button
-                  type="button"
-                  onClick={() => openPlaceEditor()}
-                  className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-action hover:bg-surface-brand-soft"
-                >
-                  <Plus className="size-4" /> Add location
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowDeliveryMap(!showDeliveryMap)}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-action hover:bg-surface-brand-soft transition-colors"
+                  >
+                    <MapIcon className="size-3.5" />
+                    <span>{showDeliveryMap ? "Hide Map" : "View Route Map"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openPlaceEditor()}
+                    className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-action hover:bg-surface-brand-soft transition-colors"
+                  >
+                    <Plus className="size-3.5" /> Add location
+                  </button>
+                </div>
               }
             >
               <fieldset className="space-y-2">
@@ -502,6 +549,29 @@ export function CheckoutScreen() {
                   </div>
                 ))}
               </fieldset>
+
+              {showDeliveryMap && (
+                <div className="mt-4 space-y-2">
+                  <InteractiveCampusMap
+                    pickupCoords={vendorCoords}
+                    dropoffCoords={deliveryCoords}
+                    route={checkoutRoute?.polyline}
+                    routeInfo={checkoutRoute}
+                    interactiveMode="none"
+                    heightClass="h-[280px] sm:h-[320px]"
+                  />
+                  <div className="flex items-center justify-between px-1 text-xs text-text-muted">
+                    <span>
+                      Vendor: <strong className="text-text">{vendor?.name || "Campus Store"}</strong>
+                    </span>
+                    {checkoutRoute && (
+                      <span>
+                        Route: <strong className="text-action">{formatDistance(checkoutRoute.distanceMeters)}</strong> (~{checkoutRoute.estimatedMinutes} mins)
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
               {placeEditor && (
                 <PlaceEditor
                   draft={placeDraft}
@@ -1045,6 +1115,37 @@ function PlaceEditor({
           required
         />
       </FormField>
+      <div className="sm:col-span-2">
+        <label className="mb-1 block text-xs font-medium text-text-muted">
+          Quick Campus Landmarks
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            "Suleiman Hall",
+            "Danfodio Hall",
+            "Queen Amina Hall",
+            "Ribadu Hall",
+            "Kashim Ibrahim Library (KIL)",
+            "Samaru Main Gate",
+            "Faculty of Science",
+          ].map((name) => (
+            <button
+              key={name}
+              type="button"
+              onClick={() => {
+                setDraft((current) => ({
+                  ...current,
+                  landmark: name,
+                  address: current.address || `${name}, Samaru Campus`,
+                }));
+              }}
+              className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs text-text hover:border-action hover:text-action transition-colors"
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      </div>
       <FormField label="Landmark (optional)" htmlFor="place-landmark">
         <TextInput
           id="place-landmark"

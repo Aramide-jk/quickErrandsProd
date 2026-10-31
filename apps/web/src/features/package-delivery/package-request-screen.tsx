@@ -17,6 +17,7 @@ import {
   Check,
   ChevronLeft,
   Clock3,
+  Map as MapIcon,
   MapPin,
   PackageCheck,
   ShieldCheck,
@@ -24,6 +25,13 @@ import {
   UsersRound,
   WalletCards,
 } from "lucide-react";
+import { InteractiveCampusMap } from "@/components/maps/interactive-campus-map";
+import {
+  searchLandmarks,
+  buildRoutePreview,
+  formatDistance,
+} from "@/lib/location/abu-landmarks";
+import { Coordinates } from "@/lib/location/types";
 import { BuyerPage } from "@/components/layout/buyer-page";
 import { Button } from "@/components/ui/button";
 import {
@@ -92,6 +100,40 @@ export function PackageRequestScreen() {
   const selectedRunner = PACKAGE_RUNNERS.find(
     (runner) => runner.id === values.preferredRunner,
   );
+  const [showRouteMap, setShowRouteMap] = useState(false);
+
+  const pickupCoords = useMemo(() => {
+    if (!values.pickup && !values.pickupLandmark) return null;
+    const match =
+      (values.pickupLandmark && searchLandmarks(values.pickupLandmark)[0]) ||
+      searchLandmarks(values.pickup)[0];
+    return match?.coordinates || searchLandmarks("main gate")[0]?.coordinates;
+  }, [values.pickup, values.pickupLandmark]);
+
+  const dropoffCoords = useMemo(() => {
+    if (!values.dropoff && !values.dropoffLandmark) return null;
+    const match =
+      (values.dropoffLandmark && searchLandmarks(values.dropoffLandmark)[0]) ||
+      searchLandmarks(values.dropoff)[0];
+    return match?.coordinates || searchLandmarks("suleiman hall")[0]?.coordinates;
+  }, [values.dropoff, values.dropoffLandmark]);
+
+  const packageRoute = useMemo(() => {
+    if (!pickupCoords || !dropoffCoords) return null;
+    return buildRoutePreview(
+      pickupCoords,
+      dropoffCoords,
+      values.pickupLandmark || values.pickup || "Pickup Location",
+      values.dropoffLandmark || values.dropoff || "Drop-off Location",
+    );
+  }, [
+    pickupCoords,
+    dropoffCoords,
+    values.pickup,
+    values.pickupLandmark,
+    values.dropoff,
+    values.dropoffLandmark,
+  ]);
 
   useEffect(() => {
     if (!photoPreviewUrl) return;
@@ -322,6 +364,46 @@ export function PackageRequestScreen() {
               title="Pickup & drop-off"
               description="Use saved places or enter the handover locations."
             >
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs text-text-muted">
+                  Specify campus points or preview the delivery path.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowRouteMap(!showRouteMap)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-action hover:bg-surface-brand-soft border border-border transition-colors"
+                >
+                  <MapIcon className="size-3.5" />
+                  <span>{showRouteMap ? "Hide Campus Map" : "View Route on Map"}</span>
+                </button>
+              </div>
+
+              {showRouteMap && (
+                <div className="mb-5 space-y-2">
+                  <InteractiveCampusMap
+                    pickupCoords={pickupCoords}
+                    dropoffCoords={dropoffCoords}
+                    route={packageRoute?.polyline}
+                    routeInfo={packageRoute}
+                    interactiveMode="none"
+                    heightClass="h-[280px] sm:h-[320px]"
+                  />
+                  {packageRoute && (
+                    <div className="flex items-center justify-between px-1 text-xs text-text-muted">
+                      <span>
+                        Pickup: <strong className="text-text">{packageRoute.originLabel}</strong>
+                      </span>
+                      <span>
+                        Drop-off: <strong className="text-text">{packageRoute.destinationLabel}</strong>
+                      </span>
+                      <span>
+                        Distance: <strong className="text-action">{formatDistance(packageRoute.distanceMeters)}</strong> (~{packageRoute.estimatedMinutes} mins)
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <LocationFields
                 title="Pickup"
                 prefix="pickup"
@@ -646,6 +728,7 @@ export function PackageRequestScreen() {
           fees={fees}
           runnerName={selectedRunner?.name}
           photoPreviewUrl={photoPreviewUrl}
+          routeInfo={packageRoute}
           onBack={() => {
             setStep("details");
             setSubmitting(false);
@@ -747,6 +830,31 @@ function LocationFields({
             placeholder="Nearby building or gate"
           />
         </FormField>
+      </div>
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] text-text-muted">ABU Landmarks:</span>
+        {[
+          "Suleiman Hall",
+          "Danfodio Hall",
+          "Queen Amina Hall",
+          "Ribadu Hall",
+          "ICSA / Ramat Hall",
+          "Kashim Ibrahim Library",
+          "Samaru Main Gate",
+          "Faculty of Science",
+        ].map((name) => (
+          <button
+            key={name}
+            type="button"
+            onClick={() => {
+              onLandmark(name);
+              if (!value) onValue(`${name}, Samaru Campus`);
+            }}
+            className="rounded-full border border-border bg-surface px-2 py-0.5 text-[11px] text-text hover:border-action hover:text-action transition-colors"
+          >
+            {name}
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -859,6 +967,7 @@ function ReviewStep({
   fees,
   runnerName,
   photoPreviewUrl,
+  routeInfo,
   onBack,
   onConfirm,
   submitting,
@@ -867,6 +976,7 @@ function ReviewStep({
   fees: ReturnType<typeof calculatePackageFees>;
   runnerName?: string;
   photoPreviewUrl: string;
+  routeInfo?: ReturnType<typeof buildRoutePreview> | null;
   onBack: () => void;
   onConfirm: () => void;
   submitting: boolean;
@@ -897,6 +1007,22 @@ function ReviewStep({
             </button>
           </div>
         </section>
+        {routeInfo && (
+          <section className="space-y-2 rounded-card border border-border bg-surface p-4 sm:p-5">
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              <span className="text-action [&_svg]:size-4"><MapPin /></span>
+              Delivery Route Preview
+            </h2>
+            <InteractiveCampusMap
+              pickupCoords={routeInfo.origin}
+              dropoffCoords={routeInfo.destination}
+              route={routeInfo.polyline}
+              routeInfo={routeInfo}
+              interactiveMode="none"
+              heightClass="h-[240px]"
+            />
+          </section>
+        )}
         <ReviewCard
           title="Package"
           icon={<Box />}

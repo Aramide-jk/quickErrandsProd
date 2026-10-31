@@ -7,6 +7,7 @@ import {
   ArrowUp,
   Bike,
   Bell,
+  CheckCircle2,
   CalendarDays,
   ChevronRight,
   ClipboardList,
@@ -18,8 +19,10 @@ import {
   Info,
   Landmark,
   LockKeyhole,
+  Map as MapIcon,
   MapPin,
   MessageCircle,
+  Navigation,
   Plus,
   Send,
   ShieldCheck,
@@ -28,8 +31,15 @@ import {
   WalletCards,
   X,
 } from "lucide-react";
+import { InteractiveCampusMap } from "@/components/maps/interactive-campus-map";
+import {
+  searchLandmarks,
+  buildRoutePreview,
+  formatDistance,
+} from "@/lib/location/abu-landmarks";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -66,20 +76,37 @@ const nav: WorkspaceNavItem[] = [
   { label: "Profile", href: routes.runner.profile, icon: ShieldCheck },
 ];
 
-const offers = [
+export interface RunnerOffer {
+  id: string;
+  title: string;
+  detail: string;
+  pickupLandmark: string;
+  dropoffLandmark: string;
+  earnings: number;
+  type: string;
+  zone: "Samaru" | "Kongo";
+}
+
+const offers: RunnerOffer[] = [
   {
     id: "offer-1",
     title: "Deliver study notes",
     detail: "Main Library → Suleiman Hall · 1.2 km",
+    pickupLandmark: "Kashim Ibrahim Library (KIL)",
+    dropoffLandmark: "Suleiman Hall",
     earnings: 70000,
     type: "Automatic match",
+    zone: "Samaru",
   },
   {
     id: "offer-2",
     title: "Collect groceries",
     detail: "Samaru Provisions → Amina Hall · 0.8 km",
+    pickupLandmark: "Community Market & Sub Annex",
+    dropoffLandmark: "Queen Amina Hall",
     earnings: 85000,
     type: "Open request",
+    zone: "Samaru",
   },
 ];
 
@@ -89,6 +116,27 @@ export function RunnerWorkspace({ view }: { view: RunnerView }) {
   const [online, setOnline] = useState(false);
   const [accepted, setAccepted] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
+  if (
+    !state.profile.isRunner &&
+    state.profile.runnerApplication &&
+    state.profile.runnerApplication.status !== "approved"
+  ) {
+    return (
+      <WorkspaceShell
+        label="Runner application"
+        nav={nav}
+        navPosition="top"
+        user={{ name: `${state.profile.firstName} ${state.profile.lastName}`, avatar: state.profile.avatar, href: routes.profile }}
+      >
+        <section className="mx-auto max-w-xl rounded-card border border-border bg-surface p-5 text-center sm:p-7">
+          <ShieldCheck className="mx-auto size-8 text-action" />
+          <h1 className="mt-3 text-xl font-semibold">Runner access is not active</h1>
+          <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-text-muted">{state.profile.runnerApplication?.status === "changes_requested" ? "QuickErrand requested changes to your application. Update it from your profile before access can be activated." : state.profile.runnerApplication?.status === "rejected" ? "This application was not approved. Review the feedback in your profile before applying again." : "Your runner application is awaiting verification. You will be able to access jobs, earnings, and runner tools after approval."}</p>
+          <ButtonLink href={routes.profile} variant="secondary" className="mt-5">Back to profile</ButtonLink>
+        </section>
+      </WorkspaceShell>
+    );
+  }
   return (
     <WorkspaceShell
       label="Runner workspace"
@@ -171,58 +219,131 @@ function Dashboard({
   online: boolean;
   accepted: string | null;
 }) {
+  const [mapView, setMapView] = useState(false);
+
+  const offerCoordinates = useMemo(() => {
+    return offers.map((o) => {
+      const lm = searchLandmarks(o.pickupLandmark)[0];
+      return lm?.coordinates || { lat: 11.152, lng: 7.648 };
+    });
+  }, []);
+
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      <section className="rounded-card border border-border bg-surface p-5 shadow-card">
-        <h2 className="font-medium">Today at a glance</h2>
-        <div className="mt-5 grid gap-3 sm:grid-cols-3">
-          {[
-            ["Completed", "12"],
-            ["Rating", "4.8"],
-            ["Pending earnings", formatNaira(245000)],
-          ].map(([label, value]) => (
-            <div key={label} className="rounded-xl bg-surface-subtle p-4">
-              <p className="text-xs text-text-muted">{label}</p>
-              <p className="mt-1 text-lg font-medium">{value}</p>
-            </div>
-          ))}
+    <div className="space-y-6">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-card border border-border bg-surface p-4 shadow-card">
+          <p className="text-xs font-medium text-text-muted">Today&apos;s Earnings</p>
+          <p className="mt-1 text-2xl font-semibold text-action">{formatNaira(1850000)}</p>
+          <p className="mt-1 text-[11px] text-text-muted">Across 12 deliveries</p>
         </div>
-        <div className="mt-5 rounded-xl border border-border bg-surface p-4">
-          <div className="flex items-center gap-3">
-            <span className="grid size-10 place-items-center rounded-xl bg-info-soft text-info">
-              <Bike className="size-5" />
-            </span>
+        <div className="rounded-card border border-border bg-surface p-4 shadow-card">
+          <p className="text-xs font-medium text-text-muted">Available Jobs</p>
+          <p className="mt-1 text-2xl font-semibold text-text">{online ? offers.length : 0}</p>
+          <p className="mt-1 text-[11px] text-text-muted">{online ? "Nearby campus requests" : "Go online to receive"}</p>
+        </div>
+        <div className="rounded-card border border-border bg-surface p-4 shadow-card">
+          <p className="text-xs font-medium text-text-muted">Active Jobs</p>
+          <p className="mt-1 text-2xl font-semibold text-info">{accepted ? 1 : 0}</p>
+          <p className="mt-1 text-[11px] text-text-muted">{accepted ? "In progress" : "No ongoing errand"}</p>
+        </div>
+        <div className="rounded-card border border-border bg-surface p-4 shadow-card">
+          <p className="text-xs font-medium text-text-muted">Completed Today</p>
+          <p className="mt-1 text-2xl font-semibold text-text">12</p>
+          <p className="mt-1 text-[11px] text-success">100% completion rate</p>
+        </div>
+      </div>
+
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-medium">
-                {accepted
-                  ? "Provisional offer accepted"
-                  : online
-                    ? "Waiting for eligible offers"
-                    : "Go online when you are ready"}
-              </h3>
-              <p className="mt-1 text-sm text-text-muted">
-                {accepted
-                  ? "Do not travel until the assignment is confirmed."
-                  : "You can always decline an offer before accepting."}
-              </p>
+              <h2 className="text-lg font-semibold">Eligible Nearby Requests</h2>
+              <p className="text-xs text-text-muted">Inspect pickup and delivery points across campus.</p>
+            </div>
+            <div className="inline-flex rounded-lg border border-border bg-surface p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setMapView(false)}
+                className={`px-3 py-1 rounded-md transition-all ${
+                  !mapView ? "bg-action text-on-action shadow-xs" : "text-text-muted hover:text-text"
+                }`}
+              >
+                List
+              </button>
+              <button
+                type="button"
+                onClick={() => setMapView(true)}
+                className={`px-3 py-1 rounded-md transition-all flex items-center gap-1.5 ${
+                  mapView ? "bg-action text-on-action shadow-xs" : "text-text-muted hover:text-text"
+                }`}
+              >
+                <MapIcon className="size-3.5" />
+                <span>Map view</span>
+              </button>
             </div>
           </div>
-        </div>
-      </section>
-      <section className="rounded-card border mb-13 border-border bg-surface p-5 shadow-card">
-        <h2 className="font-medium">Safety reminder</h2>
-        <p className="mt-3 text-sm leading-6 text-text-muted">
-          Only view exact address, contact and handover instructions after a
-          confirmed assignment. Report any safety concern before pickup.
-        </p>
-        <ButtonLink
-          href={routes.runner.jobs}
-          variant="secondary"
-          className="mt-5 w-full"
-        >
-          Review jobs
-        </ButtonLink>
-      </section>
+
+          {mapView ? (
+            <div className="space-y-2">
+              <InteractiveCampusMap
+                nearbyRunners={offerCoordinates}
+                interactiveMode="none"
+                heightClass="h-[340px]"
+              />
+              <p className="text-[11px] text-text-muted px-1 flex items-center gap-1">
+                <span className="size-1.5 rounded-full bg-success inline-block" />
+                Showing eligible pickup hubs. Select &quot;Jobs&quot; to review compensation and accept.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {offers.map((offer) => (
+                <article
+                  key={offer.id}
+                  className="rounded-card border border-border bg-surface p-4 shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-semibold text-action uppercase">{offer.type}</span>
+                      <span className="text-xs text-text-muted">• {offer.zone} Campus</span>
+                    </div>
+                    <h3 className="text-sm font-semibold mt-0.5">{offer.title}</h3>
+                    <p className="text-xs text-text-muted mt-0.5">{offer.detail}</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-sm font-semibold text-text">{formatNaira(offer.earnings)}</span>
+                    <ButtonLink href={routes.runner.jobs} variant="secondary" className="text-xs min-h-9 px-3">
+                      View details
+                    </ButtonLink>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="space-y-4">
+          <div className="rounded-card border border-border bg-surface p-5 shadow-card">
+            <h2 className="font-semibold text-sm">Runner Availability</h2>
+            <p className="mt-1 text-xs text-text-muted">
+              {online
+                ? "You are online and discoverable for automated dispatch matching within your campus zone."
+                : "You are offline. Toggle availability at the top right when you are ready to receive tasks."}
+            </p>
+            <div className="mt-3 flex items-center gap-2 text-xs">
+              <span className={`size-2.5 rounded-full ${online ? "bg-success animate-pulse" : "bg-text-muted"}`} />
+              <span className="font-medium text-text">{online ? "Available for Dispatch" : "Offline"}</span>
+            </div>
+          </div>
+
+          <div className="rounded-card border border-border bg-surface p-5 shadow-card">
+            <h2 className="font-semibold text-sm">Safety & Compliance Policy</h2>
+            <p className="mt-2 text-xs leading-5 text-text-muted">
+              Only view exact student contacts and handover codes upon job confirmation. Never transport unsealed or prohibited goods. Cooking gas jobs require separate qualification approval.
+            </p>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
@@ -233,74 +354,239 @@ function Jobs({
   setNotice,
 }: {
   accepted: string | null;
-  setAccepted: (value: string) => void;
+  setAccepted: (value: string | null) => void;
   setNotice: (value: string) => void;
 }) {
+  const [inspectingOfferId, setInspectingOfferId] = useState<string | null>(null);
+  const [jobProgressStage, setJobProgressStage] = useState<
+    "accepted" | "arrived_pickup" | "picked_up" | "in_transit" | "arrived_dropoff" | "delivered"
+  >("accepted");
+
+  const activeOffer = offers.find((o) => o.id === accepted);
+
+  const activePickupLandmark = activeOffer
+    ? searchLandmarks(activeOffer.pickupLandmark)[0] || searchLandmarks("library")[0]
+    : null;
+  const activeDropoffLandmark = activeOffer
+    ? searchLandmarks(activeOffer.dropoffLandmark)[0] || searchLandmarks("suleiman hall")[0]
+    : null;
+
+  const activeRoute = useMemo(() => {
+    if (!activePickupLandmark || !activeDropoffLandmark) return null;
+    return buildRoutePreview(
+      activePickupLandmark.coordinates,
+      activeDropoffLandmark.coordinates,
+      activePickupLandmark.name,
+      activeDropoffLandmark.name
+    );
+  }, [activePickupLandmark, activeDropoffLandmark]);
+
+  const progressLabels = {
+    accepted: "1. Head to Pickup",
+    arrived_pickup: "2. Confirm Handover at Pickup",
+    picked_up: "3. Start Transit to Destination",
+    in_transit: "4. Arrive at Drop-off",
+    arrived_dropoff: "5. Handover to Recipient",
+    delivered: "Delivery Complete",
+  };
+
+  const handleNextStage = () => {
+    if (jobProgressStage === "accepted") {
+      setJobProgressStage("arrived_pickup");
+      setNotice("Status updated: Arrived at pickup point.");
+    } else if (jobProgressStage === "arrived_pickup") {
+      setJobProgressStage("picked_up");
+      setNotice("Status updated: Package verified and collected.");
+    } else if (jobProgressStage === "picked_up") {
+      setJobProgressStage("in_transit");
+      setNotice("Status updated: In transit to delivery address.");
+    } else if (jobProgressStage === "in_transit") {
+      setJobProgressStage("arrived_dropoff");
+      setNotice("Status updated: Arrived at recipient location.");
+    } else if (jobProgressStage === "arrived_dropoff") {
+      setJobProgressStage("delivered");
+      setNotice("Handover confirmed! Delivery earnings credited to your wallet.");
+    }
+  };
+
   return (
-    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-      <section className="space-y-3">
-        <h2 className="text-lg font-medium">Available offers</h2>
-        {offers.map((offer) => (
-          <article
-            key={offer.id}
-            className="rounded-card border border-border bg-surface p-5 shadow-card"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-xs font-medium text-action">{offer.type}</p>
-                <h3 className="mt-1 font-medium">{offer.title}</h3>
-                <p className="mt-1 text-sm text-text-muted">{offer.detail}</p>
+    <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <section className="space-y-4">
+        <h2 className="text-lg font-semibold">Available Job Offers</h2>
+        {offers.map((offer) => {
+          const isInspecting = inspectingOfferId === offer.id;
+          const pLandmark = searchLandmarks(offer.pickupLandmark)[0];
+          const dLandmark = searchLandmarks(offer.dropoffLandmark)[0];
+          const offerRoute =
+            pLandmark && dLandmark
+              ? buildRoutePreview(pLandmark.coordinates, dLandmark.coordinates, pLandmark.name, dLandmark.name)
+              : null;
+
+          return (
+            <article
+              key={offer.id}
+              className="rounded-card border border-border bg-surface p-5 shadow-card space-y-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold text-action uppercase">{offer.type}</p>
+                  <h3 className="mt-1 font-semibold text-base">{offer.title}</h3>
+                  <p className="mt-0.5 text-xs text-text-muted">{offer.detail}</p>
+                </div>
+                <StatusPill tone="info">Eligible · Ready to accept</StatusPill>
               </div>
-              <StatusPill tone="info">Expires soon</StatusPill>
+
+              {isInspecting && offerRoute && (
+                <div className="mt-3 space-y-2 border-t border-border pt-3">
+                  <InteractiveCampusMap
+                    pickupCoords={offerRoute.origin}
+                    dropoffCoords={offerRoute.destination}
+                    route={offerRoute.polyline}
+                    routeInfo={offerRoute}
+                    interactiveMode="none"
+                    heightClass="h-[240px]"
+                  />
+                  <div className="flex items-center justify-between text-xs text-text-muted px-1">
+                    <span>
+                      {pLandmark?.name} → {dLandmark?.name}
+                    </span>
+                    <span>
+                      Distance: <strong className="text-action">{formatDistance(offerRoute.distanceMeters)}</strong>
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border">
+                <div>
+                  <span className="text-xs text-text-muted block">Fixed earnings</span>
+                  <strong className="text-base font-semibold text-text">{formatNaira(offer.earnings)}</strong>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    className="text-xs min-h-9 px-2.5"
+                    onClick={() => setInspectingOfferId(isInspecting ? null : offer.id)}
+                  >
+                    <MapIcon className="size-3.5 mr-1" />
+                    {isInspecting ? "Hide Map" : "Inspect Route"}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    className="text-xs min-h-9 px-3"
+                    onClick={() => setNotice("Offer declined in this demo.")}
+                  >
+                    Decline
+                  </Button>
+                  <Button
+                    className="text-xs min-h-9 px-4"
+                    disabled={Boolean(accepted)}
+                    onClick={() => {
+                      setAccepted(offer.id);
+                      setJobProgressStage("accepted");
+                      setNotice("Job accepted! Safe transit navigation enabled below.");
+                    }}
+                  >
+                    Accept Job
+                  </Button>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </section>
+
+      <aside className="rounded-card border border-border bg-surface p-5 shadow-card space-y-4">
+        <h2 className="font-semibold text-base">Active Assigned Job</h2>
+        {activeOffer ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-semibold text-action uppercase">{activeOffer.type}</span>
+              <StatusPill tone={jobProgressStage === "delivered" ? "success" : "info"}>
+                {jobProgressStage === "delivered" ? "Completed" : "In Progress"}
+              </StatusPill>
             </div>
-            <div className="mt-4 flex items-center justify-between">
-              <span className="text-sm font-medium">
-                Earn {formatNaira(offer.earnings)}
-              </span>
-              <div className="flex gap-2">
+            <h3 className="font-semibold text-sm text-text">{activeOffer.title}</h3>
+            <p className="text-xs text-text-muted">{activeOffer.detail}</p>
+
+            {activeRoute && (
+              <div className="space-y-1.5">
+                <InteractiveCampusMap
+                  zone={activeOffer.zone}
+                  pickupCoords={activeRoute.origin}
+                  dropoffCoords={activeRoute.destination}
+                  activeRunnerCoords={
+                    jobProgressStage === "arrived_pickup"
+                      ? activeRoute.origin
+                      : jobProgressStage === "arrived_dropoff" || jobProgressStage === "delivered"
+                      ? activeRoute.destination
+                      : activeRoute.polyline[1]
+                  }
+                  route={activeRoute.polyline}
+                  routeInfo={activeRoute}
+                  interactiveMode="none"
+                  heightClass="h-[220px]"
+                />
+                <div className="flex items-center justify-between text-[11px] text-text-muted px-1">
+                  <span>Est: {formatDistance(activeRoute.distanceMeters)}</span>
+                  <a
+                    href={`https://www.google.com/maps/dir/?api=1&destination=${activeRoute.destination.lat},${activeRoute.destination.lng}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-action hover:underline flex items-center gap-1 font-medium"
+                  >
+                    <Navigation className="size-3" /> Open Directions
+                  </a>
+                </div>
+              </div>
+            )}
+
+            <div className="p-2.5 rounded-xl bg-surface-brand-soft border border-border text-xs text-text">
+              <p className="font-medium flex items-center gap-1.5 text-action">
+                <span className="size-2 rounded-full bg-success animate-pulse" />
+                Active Job Location Sharing
+              </p>
+              <p className="mt-1 text-[11px] text-text-muted">
+                Your coordinates are shared exclusively with the recipient and platform dispatch controller until delivery completion.
+              </p>
+            </div>
+
+            {jobProgressStage !== "delivered" ? (
+              <div className="space-y-2 pt-2 border-t border-border">
+                <p className="text-xs font-medium text-text">
+                  Next Step: <strong className="text-action">{progressLabels[jobProgressStage]}</strong>
+                </p>
+                <Button className="w-full text-xs min-h-10" onClick={handleNextStage}>
+                  Update: {progressLabels[jobProgressStage]}
+                </Button>
+              </div>
+            ) : (
+              <div className="pt-2 border-t border-border space-y-2">
+                <div className="p-2.5 rounded-xl bg-success-soft text-success text-xs flex items-center gap-2">
+                  <CheckCircle2 className="size-4 shrink-0" />
+                  <span>Job completed! Earnings credited.</span>
+                </div>
                 <Button
                   variant="secondary"
-                  onClick={() => setNotice("Offer declined in this demo.")}
+                  className="w-full text-xs min-h-9"
+                  onClick={() => setAccepted(null)}
                 >
-                  Decline
-                </Button>
-                <Button
-                  disabled={Boolean(accepted)}
-                  onClick={() => {
-                    setAccepted(offer.id);
-                    setNotice(
-                      "Provisional acceptance recorded. Wait for confirmation before travel.",
-                    );
-                  }}
-                >
-                  Accept
+                  Clear & View New Jobs
                 </Button>
               </div>
-            </div>
-          </article>
-        ))}
-      </section>
-      <aside className="rounded-card mb-13 border border-border bg-surface p-5 shadow-card">
-        <h2 className="font-medium">Active job</h2>
-        {accepted ? (
-          <>
-            <p className="mt-3 text-sm text-text-muted">
-              Assignment confirmation is pending simulated payment capture.
-            </p>
-            <StatusPill tone="warning">Provisional</StatusPill>
-          </>
+            )}
+          </div>
         ) : (
-          <p className="mt-3 text-sm text-text-muted">No active job yet.</p>
+          <div className="p-4 rounded-xl bg-surface-subtle text-center text-xs text-text-muted space-y-2">
+            <Bike className="size-8 mx-auto text-text-muted opacity-50" />
+            <p className="font-medium text-text">No active errand right now.</p>
+            <p>Accept an eligible offer from the left to start live navigation.</p>
+          </div>
         )}
-        <p className="mt-5 text-xs leading-5 text-text-muted">
-          Gas work is never shown here unless a separate current specialist
-          approval is verified.
-        </p>
       </aside>
     </div>
   );
 }
-
 function RunnerWallet({ setNotice }: { setNotice: (value: string) => void }) {
   const { state, dispatch } = useBuyerDemo();
   const { wallet, payout } = state.runnerProfile;

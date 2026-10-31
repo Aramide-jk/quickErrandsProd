@@ -20,6 +20,7 @@ import {
 import { BuyerPage } from "@/components/layout/buyer-page";
 import { Button } from "@/components/ui/button";
 import { StatusPill } from "@/components/ui/status-pill";
+import { OrderTrackingMap } from "@/components/maps/order-tracking-map";
 import { useBuyerDemo } from "@/features/buyer-state/buyer-demo-provider";
 import {
   canCancelOrder,
@@ -262,6 +263,31 @@ export function OrderDetailScreen({ id }: { id: string }) {
               )}
             </section>
           )}
+
+          {!isPickup && (
+            <div className="mt-5">
+              <OrderTrackingMap
+                orderId={order.id}
+                service={order.service}
+                status={order.status}
+                deliveryAddress={order.deliveryAddress}
+                vendorName={order.vendor}
+                runner={
+                  order.runner
+                    ? {
+                        name: order.runner.name,
+                        verified: order.runner.verified,
+                        status: order.runner.status,
+                        eta: order.runner.eta,
+                        phone: "08012345678",
+                        conversationId,
+                      }
+                    : null
+                }
+              />
+            </div>
+          )}
+
           <ol className="mt-5">
             {progressSteps.map((step, index) => {
               const isLast = index === progressSteps.length - 1;

@@ -424,6 +424,69 @@ export function buyerDemoReducer(
       };
     case "UPDATE_PROFILE":
       return { ...state, profile: { ...state.profile, ...action.profile } };
+    case "SUBMIT_RUNNER_APPLICATION":
+      return {
+        ...state,
+        profile: {
+          ...state.profile,
+          isRunner: false,
+          runnerApplication: {
+            ...action.application,
+            status: "submitted",
+            submittedAt: action.submittedAt,
+          },
+        },
+        runnerProfile: {
+          ...state.runnerProfile,
+          firstName: state.profile.firstName,
+          lastName: state.profile.lastName,
+          email: state.profile.email,
+          phone: state.profile.phone,
+          campus: state.profile.campus,
+          avatar: action.application.profilePhoto,
+          kyc: {
+            ...state.runnerProfile.kyc,
+            status: "pending",
+            studentId: action.application.studentId,
+            rejectionReason: undefined,
+          },
+          work: {
+            ...state.runnerProfile.work,
+            transport: action.application.transport,
+            services: action.application.services,
+            gasStatus: action.application.gasOptIn ? "pending" : "not_qualified",
+          },
+        },
+      };
+    case "REVIEW_RUNNER_APPLICATION": {
+      const application = state.profile.runnerApplication;
+      if (!application) return state;
+      const approved = action.status === "approved";
+      return {
+        ...state,
+        profile: {
+          ...state.profile,
+          isRunner: approved,
+          runnerApplication: {
+            ...application,
+            status: action.status,
+            reviewNote: action.reviewNote,
+          },
+        },
+        runnerProfile: {
+          ...state.runnerProfile,
+          kyc: {
+            ...state.runnerProfile.kyc,
+            status: approved ? "verified" : action.status === "rejected" ? "rejected" : "pending",
+            rejectionReason: action.status === "changes_requested" || action.status === "rejected" ? action.reviewNote : undefined,
+          },
+          work: {
+            ...state.runnerProfile.work,
+            gasStatus: approved && application.gasOptIn ? "pending" : state.runnerProfile.work.gasStatus,
+          },
+        },
+      };
+    }
     case "UPDATE_RUNNER_PROFILE":
       return {
         ...state,

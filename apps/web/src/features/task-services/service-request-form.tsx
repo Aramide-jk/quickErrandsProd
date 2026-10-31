@@ -5,11 +5,18 @@ import { useRouter } from "next/navigation";
 import {
   CalendarClock,
   CheckCircle2,
+  Map as MapIcon,
   MapPin,
   PackageCheck,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { InteractiveCampusMap } from "@/components/maps/interactive-campus-map";
+import {
+  searchLandmarks,
+  buildRoutePreview,
+  formatDistance,
+} from "@/lib/location/abu-landmarks";
 import { BuyerPage } from "@/components/layout/buyer-page";
 import { Button } from "@/components/ui/button";
 import { DemoNotice } from "@/components/ui/demo-notice";
@@ -87,6 +94,29 @@ export function ServiceRequestForm({ kind }: { kind: RequestKind }) {
   const [accepted, setAccepted] = useState(false);
   const [error, setError] = useState("");
   const errorRef = useRef<HTMLParagraphElement>(null);
+  const [showMap, setShowMap] = useState(false);
+
+  const pickupCoords = useMemo(() => {
+    if (!pickup.trim()) return null;
+    const match = searchLandmarks(pickup)[0];
+    return match?.coordinates || searchLandmarks("samaru market")[0]?.coordinates;
+  }, [pickup]);
+
+  const dropoffCoords = useMemo(() => {
+    if (!dropoff.trim()) return null;
+    const match = searchLandmarks(dropoff)[0];
+    return match?.coordinates || searchLandmarks("suleiman hall")[0]?.coordinates;
+  }, [dropoff]);
+
+  const errandRoute = useMemo(() => {
+    if (!pickupCoords || !dropoffCoords) return null;
+    return buildRoutePreview(
+      pickupCoords,
+      dropoffCoords,
+      pickup.trim() || "Pickup Point",
+      dropoff.trim() || "Drop-off Point",
+    );
+  }, [pickupCoords, dropoffCoords, pickup, dropoff]);
 
   const quote = useMemo(() => {
     const scheduleFee = timing === "scheduled" ? 20000 : 0;
@@ -216,33 +246,107 @@ export function ServiceRequestForm({ kind }: { kind: RequestKind }) {
           </section>
 
           <section className="rounded-card border border-border bg-surface p-5 shadow-card sm:p-6">
-            <div className="mb-5 flex items-center gap-3">
-              <MapPin className="size-5 text-action" aria-hidden="true" />
-              <h2 className="font-medium">Route and handover</h2>
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <MapPin className="size-5 text-action" aria-hidden="true" />
+                <h2 className="font-medium">Route and handover</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMap(!showMap)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium text-action hover:bg-surface-brand-soft border border-border transition-colors"
+              >
+                <MapIcon className="size-3.5" />
+                <span>{showMap ? "Hide Campus Map" : "Select on Campus Map"}</span>
+              </button>
             </div>
+
+            {showMap && (
+              <div className="mb-5 space-y-2">
+                <InteractiveCampusMap
+                  pickupCoords={pickupCoords}
+                  dropoffCoords={dropoffCoords}
+                  route={errandRoute?.polyline}
+                  routeInfo={errandRoute}
+                  interactiveMode="pickup"
+                  onSelectCoordinates={(coords, landmark) => {
+                    if (!pickup.trim()) {
+                      setPickup(`${landmark.name}, ${landmark.zone} Campus`);
+                    } else if (!dropoff.trim()) {
+                      setDropoff(`${landmark.name}, ${landmark.zone} Campus`);
+                    } else {
+                      setPickup(`${landmark.name}, ${landmark.zone} Campus`);
+                    }
+                  }}
+                  heightClass="h-[280px] sm:h-[320px]"
+                />
+                <div className="flex items-center justify-between px-1 text-xs text-text-muted">
+                  <span>
+                    Tap map to select landmark or snap pin
+                  </span>
+                  {errandRoute && (
+                    <span>
+                      Est. Distance: <strong className="text-action">{formatDistance(errandRoute.distanceMeters)}</strong> (~{errandRoute.estimatedMinutes} mins)
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="grid gap-4 sm:grid-cols-2">
-              <FormField label="Pickup location" htmlFor="request-pickup">
-                <TextInput
-                  id="request-pickup"
-                  value={pickup}
-                  onChange={(event) => setPickup(event.target.value)}
-                  placeholder="Hostel, faculty or landmark"
-                  required
-                  aria-invalid={Boolean(error && !pickup.trim())}
-                  aria-describedby={error ? "request-error" : undefined}
-                />
-              </FormField>
-              <FormField label="Drop-off location" htmlFor="request-dropoff">
-                <TextInput
-                  id="request-dropoff"
-                  value={dropoff}
-                  onChange={(event) => setDropoff(event.target.value)}
-                  placeholder="Recipient location"
-                  required
-                  aria-invalid={Boolean(error && !dropoff.trim())}
-                  aria-describedby={error ? "request-error" : undefined}
-                />
-              </FormField>
+              <div>
+                <FormField label="Pickup location" htmlFor="request-pickup">
+                  <TextInput
+                    id="request-pickup"
+                    value={pickup}
+                    onChange={(event) => setPickup(event.target.value)}
+                    placeholder="Hostel, faculty or landmark"
+                    required
+                    aria-invalid={Boolean(error && !pickup.trim())}
+                    aria-describedby={error ? "request-error" : undefined}
+                  />
+                </FormField>
+                <div className="mt-2 flex flex-wrap items-center gap-1">
+                  <span className="text-[10px] text-text-muted">Popular:</span>
+                  {["Suleiman Hall", "Danfodio Hall", "Main Gate", "Sub Annex"].map((lm) => (
+                    <button
+                      key={lm}
+                      type="button"
+                      onClick={() => setPickup(`${lm}, Samaru Campus`)}
+                      className="rounded-full border border-border px-2 py-0.5 text-[10px] text-text hover:border-action hover:text-action transition-colors"
+                    >
+                      {lm}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <FormField label="Drop-off location" htmlFor="request-dropoff">
+                  <TextInput
+                    id="request-dropoff"
+                    value={dropoff}
+                    onChange={(event) => setDropoff(event.target.value)}
+                    placeholder="Recipient location"
+                    required
+                    aria-invalid={Boolean(error && !dropoff.trim())}
+                    aria-describedby={error ? "request-error" : undefined}
+                  />
+                </FormField>
+                <div className="mt-2 flex flex-wrap items-center gap-1">
+                  <span className="text-[10px] text-text-muted">Popular:</span>
+                  {["Amina Hall", "Ribadu Hall", "KIL Library", "Faculty of Science"].map((lm) => (
+                    <button
+                      key={lm}
+                      type="button"
+                      onClick={() => setDropoff(`${lm}, Samaru Campus`)}
+                      className="rounded-full border border-border px-2 py-0.5 text-[10px] text-text hover:border-action hover:text-action transition-colors"
+                    >
+                      {lm}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
             {timing === "scheduled" && (
               <div className="mt-4">

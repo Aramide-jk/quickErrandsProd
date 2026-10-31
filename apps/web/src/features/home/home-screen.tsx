@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -7,6 +8,7 @@ import {
   ClipboardList,
   Clock,
   Flame,
+  Map as MapIcon,
   MapPin,
   Package,
   Pill,
@@ -15,6 +17,7 @@ import {
   Star,
   Utensils,
 } from "lucide-react";
+import { InteractiveCampusMap } from "@/components/maps/interactive-campus-map";
 import { BuyerShell } from "@/components/layout/buyer-shell";
 import { EmptyState } from "@/components/ui/async-states";
 import { StatusPill } from "@/components/ui/status-pill";
@@ -102,9 +105,18 @@ function ServiceCard({ service }: { service: ServiceSummary }) {
     </Link>
   );
 }
+const APPROX_NEARBY_RUNNERS = [
+  { lat: 11.1510, lng: 7.6450 }, // Near Suleiman Hall
+  { lat: 11.1530, lng: 7.6465 }, // Near Danfodio Hall
+  { lat: 11.1495, lng: 7.6490 }, // Near Queen Amina Hall
+  { lat: 11.1465, lng: 7.6495 }, // Near Community Market / Sub Annex
+  { lat: 11.1535, lng: 7.6525 }, // Near Kashim Ibrahim Library
+];
+
 export function HomeScreen({ data }: { data: HomeData }) {
   const { state } = useBuyerDemo();
   const { profile } = state;
+  const [runnerViewMode, setRunnerViewMode] = useState<"list" | "map">("list");
   return (
     <BuyerShell>
       <div className="mx-auto max-w-345 px-4 py-4 sm:px-6 lg:px-8">
@@ -259,8 +271,50 @@ export function HomeScreen({ data }: { data: HomeData }) {
           </ButtonLink>
         </aside>
         <section className="mt-8">
-          <SectionTitle>Runner Preview</SectionTitle>
-          {data.runners.length ? (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-semibold tracking-[-.02em] sm:text-2xl">
+              Runner Preview & Campus Presence
+            </h2>
+            <div className="inline-flex rounded-lg bg-surface border border-border p-1 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => setRunnerViewMode("list")}
+                className={`px-3 py-1 rounded-md transition-all ${
+                  runnerViewMode === "list"
+                    ? "bg-action text-on-action shadow-xs"
+                    : "text-text-muted hover:text-text"
+                }`}
+              >
+                List view
+              </button>
+              <button
+                type="button"
+                onClick={() => setRunnerViewMode("map")}
+                className={`px-3 py-1 rounded-md transition-all flex items-center gap-1.5 ${
+                  runnerViewMode === "map"
+                    ? "bg-action text-on-action shadow-xs"
+                    : "text-text-muted hover:text-text"
+                }`}
+              >
+                <MapIcon className="size-3.5" />
+                <span>Campus map</span>
+              </button>
+            </div>
+          </div>
+
+          {runnerViewMode === "map" ? (
+            <div className="space-y-2">
+              <InteractiveCampusMap
+                nearbyRunners={APPROX_NEARBY_RUNNERS}
+                interactiveMode="none"
+                heightClass="h-[340px] sm:h-[400px]"
+              />
+              <p className="text-[11px] text-text-muted px-1 flex items-center gap-1">
+                <span className="size-1.5 rounded-full bg-success inline-block" />
+                Runner locations are shown as approximate campus coverage zones to protect runner privacy.
+              </p>
+            </div>
+          ) : data.runners.length ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {data.runners.map((r) => (
                 <article

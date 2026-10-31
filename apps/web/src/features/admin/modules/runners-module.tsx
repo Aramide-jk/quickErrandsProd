@@ -1,19 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import React, { useState } from "react";
 import {
-  Bike,
-  CheckCircle,
-  Clock,
-  AlertTriangle,
-  Ban,
-  FileCheck,
   Star,
-  DollarSign,
-  ShieldAlert,
-  Flame,
-  Award,
-  ChevronRight,
 } from "lucide-react";
 import { useAdmin } from "../admin-context";
 import { AdminFilterBar } from "../components/admin-filter-bar";
@@ -21,7 +11,23 @@ import { AdminStatusBadge } from "../components/admin-status-badge";
 import { AdminModal } from "../components/admin-modal";
 import { AdminConfirmDialog } from "../components/admin-confirm-dialog";
 import { formatNaira } from "@/lib/buyer/format";
+import { useBuyerDemo } from "@/features/buyer-state/buyer-demo-provider";
 import type { Runner, VerificationStatus } from "../types";
+
+type RunnerDetailTab =
+  | "overview"
+  | "eligibility"
+  | "assignments"
+  | "performance"
+  | "earnings"
+  | "safety";
+type RunnerEligibilityService =
+  | "food"
+  | "groceries"
+  | "package"
+  | "errand"
+  | "gas"
+  | "pharmacy";
 
 export function RunnersModule() {
   const {
@@ -31,17 +37,20 @@ export function RunnersModule() {
     updateRunnerEligibility,
     selectedCampus,
   } = useAdmin();
+  const { state: buyerState, dispatch: dispatchBuyer } = useBuyerDemo();
+  const runnerApplication = buyerState.profile.runnerApplication;
 
   const [search, setSearch] = useState("");
   const [activeQueueTab, setActiveQueueTab] = useState<VerificationStatus | "all">("all");
   const [selectedRunner, setSelectedRunner] = useState<Runner | null>(null);
-  const [detailTab, setDetailTab] = useState<
-    "overview" | "eligibility" | "assignments" | "performance" | "earnings" | "safety"
-  >("overview");
+  const [detailTab, setDetailTab] = useState<RunnerDetailTab>("overview");
+  const [applicationDocument, setApplicationDocument] = useState<
+    "identity" | "transport" | null
+  >(null);
 
   // Editable service eligibility state inside the drawer
   const [tempEligibility, setTempEligibility] = useState<
-    ("food" | "groceries" | "package" | "errand" | "gas" | "pharmacy")[]
+    RunnerEligibilityService[]
   >([]);
 
   // Confirmation dialog state
@@ -103,17 +112,59 @@ export function RunnersModule() {
         </p>
       </div>
 
+      {runnerApplication && (
+        <section className="rounded-card border border-border bg-surface p-4 sm:p-5">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[.08em] text-action">Runner applications</p>
+              <h2 className="mt-1 text-base font-semibold text-text">{buyerState.profile.firstName} {buyerState.profile.lastName}</h2>
+              <p className="mt-1 text-xs text-text-muted">{runnerApplication.transport} · {runnerApplication.services.join(", ")} · {runnerApplication.zones.join(", ")}</p>
+            </div>
+            <AdminStatusBadge tone={runnerApplication.status === "approved" ? "success" : runnerApplication.status === "rejected" ? "danger" : "warning"}>{runnerApplication.status.replaceAll("_", " ")}</AdminStatusBadge>
+          </div>
+          <div className="mt-4 grid gap-2 text-xs text-text-muted sm:grid-cols-3"><p>Student ID: <span className="font-medium text-text">{runnerApplication.studentId}</span></p><p>Identity document: <button type="button" onClick={() => setApplicationDocument("identity")} className="font-medium text-action underline underline-offset-2">View restricted document</button></p><p>Gas: <span className="font-medium text-text">{runnerApplication.gasOptIn ? "Specialist review requested" : "Not requested"}</span></p></div>
+          {runnerApplication.reviewNote && <p className="mt-3 rounded-lg bg-warning-soft px-3 py-2 text-xs text-text-muted">Last review note: {runnerApplication.reviewNote}</p>}
+          <div className="mt-4 flex flex-wrap gap-2">
+            {runnerApplication.status === "submitted" && <button type="button" onClick={() => dispatchBuyer({ type: "REVIEW_RUNNER_APPLICATION", status: "under_review" })} className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-surface-subtle">Start review</button>}
+            {!["approved", "rejected"].includes(runnerApplication.status) && <><button type="button" onClick={() => dispatchBuyer({ type: "REVIEW_RUNNER_APPLICATION", status: "changes_requested", reviewNote: "Please provide a clearer identity-document image or the required transport evidence." })} className="rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-surface-subtle">Request changes</button><button type="button" onClick={() => dispatchBuyer({ type: "REVIEW_RUNNER_APPLICATION", status: "approved", reviewNote: "Runner access approved. Gas eligibility remains under separate specialist review." })} className="rounded-lg bg-action px-3 py-2 text-xs font-medium text-white hover:bg-action/90">Approve runner</button><button type="button" onClick={() => dispatchBuyer({ type: "REVIEW_RUNNER_APPLICATION", status: "rejected", reviewNote: "The application could not be verified with the submitted evidence." })} className="rounded-lg border border-danger/30 px-3 py-2 text-xs font-medium text-danger hover:bg-danger-soft">Reject</button></>}
+          </div>
+        </section>
+      )}
+
+      {runnerApplication && applicationDocument && (
+        <AdminModal
+          isOpen
+          onClose={() => setApplicationDocument(null)}
+          title={applicationDocument === "identity" ? runnerApplication.identityDocument.type : "Transport document"}
+          description="Restricted to authorized verification reviewers in this frontend preview."
+          size="md"
+        >
+          {applicationDocument === "identity" || runnerApplication.transportDocument ? (
+            <Image
+              src={applicationDocument === "identity" ? runnerApplication.identityDocument.preview : runnerApplication.transportDocument!.preview}
+              alt="Applicant verification document"
+              width={800}
+              height={560}
+              unoptimized
+              className="h-auto w-full rounded-xl border border-border object-contain"
+            />
+          ) : (
+            <p className="text-sm text-text-muted">No transport document was submitted.</p>
+          )}
+        </AdminModal>
+      )}
+
       {/* Queue Tabs */}
       <div className="flex border-b border-border overflow-x-auto">
-        {[
+        {([
           { id: "all", label: `All Runners (${queueCounts.all})` },
           { id: "review", label: `Under Review (${queueCounts.review})` },
           { id: "verified", label: `Approved Fleet (${queueCounts.verified})` },
           { id: "suspended", label: `Suspended (${queueCounts.suspended})` },
-        ].map((tab) => (
+        ] satisfies Array<{ id: VerificationStatus | "all"; label: string }>).map((tab) => (
           <button
             key={tab.id}
-            onClick={() => setActiveQueueTab(tab.id as any)}
+            onClick={() => setActiveQueueTab(tab.id)}
             className={`border-b-2 px-3.5 py-2.5 text-xs font-medium whitespace-nowrap transition-colors ${
               activeQueueTab === tab.id
                 ? "border-action text-action font-semibold"
@@ -297,17 +348,17 @@ export function RunnersModule() {
           <div className="space-y-5">
             {/* Drawer Tabs */}
             <div className="flex border-b border-border overflow-x-auto">
-              {[
+              {([
                 { id: "overview", label: "Fleet Profile" },
                 { id: "eligibility", label: "Service Eligibility" },
                 { id: "assignments", label: `Jobs (${runnerOrders.length})` },
                 { id: "performance", label: "Performance" },
                 { id: "earnings", label: "Earnings & Payouts" },
                 { id: "safety", label: "Verification Documents" },
-              ].map((t) => (
+              ] satisfies Array<{ id: RunnerDetailTab; label: string }>).map((t) => (
                 <button
                   key={t.id}
-                  onClick={() => setDetailTab(t.id as any)}
+                  onClick={() => setDetailTab(t.id)}
                   className={`border-b-2 px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors ${
                     detailTab === t.id
                       ? "border-action text-action font-semibold"
@@ -374,7 +425,7 @@ export function RunnersModule() {
 
                 <div className="space-y-2.5">
                   <p className="font-semibold text-text">Approved Delivery Categories:</p>
-                  {[
+                  {([
                     { id: "food", label: "Food & Drinks", desc: "Campus meals and restaurant deliveries" },
                     { id: "groceries", label: "Groceries & Shops", desc: "Packaged retail goods and hostel provisions" },
                     { id: "package", label: "Send Package", desc: "Books, study notes, document parcels" },
@@ -391,8 +442,8 @@ export function RunnersModule() {
                       desc: "Requires PCN premises clearance & sealed medicine custody",
                       restricted: true,
                     },
-                  ].map((srv) => {
-                    const isChecked = tempEligibility.includes(srv.id as any);
+                  ] satisfies Array<{ id: RunnerEligibilityService; label: string; desc: string; restricted?: boolean }>).map((srv) => {
+                    const isChecked = tempEligibility.includes(srv.id);
                     return (
                       <label
                         key={srv.id}
@@ -405,7 +456,7 @@ export function RunnersModule() {
                           checked={isChecked}
                           onChange={(e) => {
                             if (e.target.checked) {
-                              setTempEligibility([...tempEligibility, srv.id as any]);
+                              setTempEligibility([...tempEligibility, srv.id]);
                             } else {
                               setTempEligibility(tempEligibility.filter((x) => x !== srv.id));
                             }

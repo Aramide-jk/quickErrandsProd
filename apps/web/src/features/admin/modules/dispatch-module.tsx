@@ -14,12 +14,20 @@ import {
   ArrowRight,
   ShieldCheck,
   Zap,
+  Map as MapIcon,
+  Navigation,
 } from "lucide-react";
 import { useAdmin } from "../admin-context";
 import { AdminStatsCard } from "../components/admin-stats-card";
 import { AdminStatusBadge } from "../components/admin-status-badge";
 import { AdminModal } from "../components/admin-modal";
 import { formatNaira } from "@/lib/buyer/format";
+import { InteractiveCampusMap } from "@/components/maps/interactive-campus-map";
+import {
+  searchLandmarks,
+  buildRoutePreview,
+  formatDistance,
+} from "@/lib/location/abu-landmarks";
 import type { DispatchJob, Runner } from "../types";
 
 export function DispatchModule() {
@@ -33,9 +41,18 @@ export function DispatchModule() {
     selectedCampus,
   } = useAdmin();
 
-  const [activeTab, setActiveTab] = useState<"queue" | "runners" | "settings">("queue");
+  const [activeTab, setActiveTab] = useState<
+    "queue" | "map" | "runners" | "settings"
+  >("queue");
   const [selectedJob, setSelectedJob] = useState<DispatchJob | null>(null);
   const [matchingModalOpen, setMatchingModalOpen] = useState(false);
+  const [mapCampusFilter, setMapCampusFilter] = useState<"all" | "Samaru" | "Kongo">("all");
+  const [mapStatusFilter, setMapStatusFilter] = useState<
+    "all" | "delayed" | "unassigned" | "assigned"
+  >("all");
+  const [selectedMapJobId, setSelectedMapJobId] = useState<string | null>(
+    dispatchJobs[0]?.id || null,
+  );
 
   // Dispatch Settings state
   const [settings, setSettings] = useState({
@@ -126,6 +143,7 @@ export function DispatchModule() {
       <div className="flex border-b border-border">
         {[
           { id: "queue", label: `Dispatch Queue (${dispatchJobs.length})` },
+          { id: "map", label: `Live Campus Dispatch Map (${dispatchJobs.length})` },
           { id: "runners", label: `Fleet Status (${onlineRunners.length} Online)` },
           { id: "settings", label: "Matching & Policy Rules" },
         ].map((tab) => (
@@ -236,6 +254,288 @@ export function DispatchModule() {
                 </tbody>
               </table>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab: Live Campus Dispatch Map */}
+      {activeTab === "map" && (
+        <div className="space-y-4">
+          {/* Map Filters Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-card border border-border bg-surface shadow-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-text-muted uppercase">Campus Zone:</span>
+              {(["all", "Samaru", "Kongo"] as const).map((zone) => (
+                <button
+                  key={zone}
+                  type="button"
+                  onClick={() => setMapCampusFilter(zone)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    mapCampusFilter === zone
+                      ? "bg-action text-on-action shadow-xs"
+                      : "bg-surface-subtle text-text hover:bg-surface border border-border"
+                  }`}
+                >
+                  {zone === "all" ? "All Zones" : `${zone} Campus`}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-text-muted uppercase">Status Filter:</span>
+              {[
+                { id: "all", label: "All Active" },
+                { id: "delayed", label: `Delayed (${delayedJobs.length})` },
+                { id: "unassigned", label: `Unassigned (${unassignedJobs.length})` },
+                { id: "assigned", label: "Assigned" },
+              ].map((filter) => (
+                <button
+                  key={filter.id}
+                  type="button"
+                  onClick={() => setMapStatusFilter(filter.id as any)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                    mapStatusFilter === filter.id
+                      ? "bg-action text-on-action shadow-xs"
+                      : "bg-surface-subtle text-text hover:bg-surface border border-border"
+                  }`}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Map and Dispatch Job Inspector Grid */}
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+            {/* Interactive Campus Map Canvas */}
+            <div className="space-y-3">
+              <div className="rounded-card border border-border bg-surface p-2 shadow-sm">
+                {(() => {
+                  const filteredJobs = dispatchJobs.filter((job) => {
+                    if (mapCampusFilter !== "all") {
+                      const matchPickup = searchLandmarks(job.pickupLocation)[0];
+                      const matchDropoff = searchLandmarks(job.dropoffLocation)[0];
+                      if (
+                        matchPickup?.zone !== mapCampusFilter &&
+                        matchDropoff?.zone !== mapCampusFilter
+                      ) {
+                        return false;
+                      }
+                    }
+                    if (mapStatusFilter === "delayed" && job.delayMinutes <= 10) return false;
+                    if (mapStatusFilter === "unassigned" && job.matchingStatus === "assigned") return false;
+                    if (mapStatusFilter === "assigned" && job.matchingStatus !== "assigned") return false;
+                    return true;
+                  });
+
+                  const activeJob =
+                    filteredJobs.find((j) => j.id === selectedMapJobId) || filteredJobs[0] || null;
+
+                  const pLandmark = activeJob
+                    ? searchLandmarks(activeJob.pickupLocation)[0] || searchLandmarks("market")[0]
+                    : null;
+                  const dLandmark = activeJob
+                    ? searchLandmarks(activeJob.dropoffLocation)[0] || searchLandmarks("suleiman")[0]
+                    : null;
+
+                  const route =
+                    pLandmark && dLandmark
+                      ? buildRoutePreview(
+                          pLandmark.coordinates,
+                          dLandmark.coordinates,
+                          pLandmark.name,
+                          dLandmark.name
+                        )
+                      : null;
+
+                  // Simulated nearby fleet runner points
+                  const runnerPoints = availableRunners.slice(0, 4).map((_, i) => ({
+                    lat: 11.151 + i * 0.003,
+                    lng: 7.647 + i * 0.002,
+                  }));
+
+                  return (
+                    <div className="space-y-2">
+                      <InteractiveCampusMap
+                        zone={mapCampusFilter === "Kongo" ? "Kongo" : "Samaru"}
+                        pickupCoords={route?.origin}
+                        dropoffCoords={route?.destination}
+                        activeRunnerCoords={activeJob?.assignedRunnerName ? route?.polyline[1] : null}
+                        nearbyRunners={runnerPoints}
+                        route={route?.polyline}
+                        routeInfo={route}
+                        interactiveMode="none"
+                        heightClass="h-[380px] sm:h-[440px]"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between text-xs text-text-muted px-2 py-1">
+                        <span className="flex items-center gap-1.5">
+                          <span className="size-2 rounded-full bg-success animate-pulse" />
+                          Authorized dispatch tracking · Fleet simulation mode
+                        </span>
+                        {route && (
+                          <span>
+                            Selected Corridor: <strong className="text-text">{route.originLabel}</strong> →{" "}
+                            <strong className="text-text">{route.destinationLabel}</strong> (
+                            {formatDistance(route.distanceMeters)})
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              {/* Quick Select Grid for Dispatch Jobs */}
+              <div className="grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+                {dispatchJobs.slice(0, 6).map((job) => {
+                  const isSelected = (selectedMapJobId ?? dispatchJobs[0]?.id) === job.id;
+                  const isDelayed = job.delayMinutes > 10;
+                  return (
+                    <button
+                      key={job.id}
+                      type="button"
+                      onClick={() => setSelectedMapJobId(job.id)}
+                      className={`p-2.5 rounded-xl border text-left transition-all ${
+                        isSelected
+                          ? "border-action bg-surface-brand-soft shadow-xs"
+                          : "border-border bg-surface hover:bg-surface-subtle"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold text-xs text-text">{job.orderId}</span>
+                        {isDelayed ? (
+                          <span className="text-[10px] text-danger font-medium bg-danger-soft px-1.5 py-0.2 rounded">
+                            +{job.delayMinutes}m delay
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-text-muted capitalize">
+                            {job.matchingStatus}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 text-[11px] text-text-muted truncate">
+                        {job.pickupLocation} → {job.dropoffLocation}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Selected Job Inspector Sidebar */}
+            {(() => {
+              const activeJob =
+                dispatchJobs.find((j) => j.id === (selectedMapJobId ?? dispatchJobs[0]?.id)) ||
+                dispatchJobs[0];
+
+              if (!activeJob) return null;
+
+              const isDelayed = activeJob.delayMinutes > 10;
+              const pLandmark = searchLandmarks(activeJob.pickupLocation)[0];
+              const dLandmark = searchLandmarks(activeJob.dropoffLocation)[0];
+
+              return (
+                <div className="space-y-4 rounded-card border border-border bg-surface p-5 shadow-sm text-xs">
+                  <div className="flex items-center justify-between pb-3 border-b border-border">
+                    <div>
+                      <span className="text-[10px] uppercase font-bold text-action tracking-wider">
+                        {activeJob.service} Dispatch Job
+                      </span>
+                      <h3 className="text-base font-semibold text-text mt-0.5">{activeJob.orderId}</h3>
+                    </div>
+                    <AdminStatusBadge
+                      tone={
+                        activeJob.matchingStatus === "assigned"
+                          ? "success"
+                          : isDelayed
+                          ? "danger"
+                          : "warning"
+                      }
+                    >
+                      {activeJob.matchingStatus}
+                    </AdminStatusBadge>
+                  </div>
+
+                  {isDelayed && (
+                    <div className="p-3 rounded-xl bg-danger-soft border border-danger/20 text-danger space-y-1">
+                      <p className="font-semibold flex items-center gap-1.5">
+                        <AlertTriangle className="size-4" /> Delay Escalation Triggered
+                      </p>
+                      <p className="text-[11px] text-text-muted">
+                        Exceeded pickup threshold by {activeJob.delayMinutes} minutes. Prior offer expired without acceptance.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <p className="font-semibold text-text">Corridor Handover</p>
+                    <div className="p-3 rounded-xl bg-surface-subtle border border-border space-y-2">
+                      <div className="flex items-start gap-2">
+                        <span className="size-2 rounded-full bg-success mt-1 shrink-0" />
+                        <div>
+                          <p className="text-text-muted text-[10px] uppercase">Pickup Point</p>
+                          <p className="font-medium text-text">{activeJob.pickupLocation}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-2 pt-2 border-t border-border">
+                        <span className="size-2 rounded-full bg-info mt-1 shrink-0" />
+                        <div>
+                          <p className="text-text-muted text-[10px] uppercase">Destination Drop-off</p>
+                          <p className="font-medium text-text">{activeJob.dropoffLocation}</p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="font-semibold text-text">Assignment Details</p>
+                    <div className="p-3 rounded-xl bg-surface-subtle border border-border space-y-1.5">
+                      <div className="flex justify-between">
+                        <span className="text-text-muted">Assigned Runner:</span>
+                        <strong className="text-text">
+                          {activeJob.assignedRunnerName || "Broadcasting to pool"}
+                        </strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-text-muted">Assignment Mode:</span>
+                        <span className="capitalize text-text">{activeJob.mode.replace(/_/g, " ")}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-text-muted">Runner Compensation:</span>
+                        <strong className="text-action">{formatNaira(activeJob.runnerEarnings)}</strong>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-text-muted">Retry Count:</span>
+                        <span className="text-text">{activeJob.retryCount} attempts</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-border space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => handleRetryMatching(activeJob)}
+                      className="w-full h-9 rounded-lg bg-surface border border-border hover:bg-surface-subtle text-text font-medium flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <RotateCcw className="size-3.5" />
+                      <span>Retry Automatic Matching</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedJob(activeJob);
+                        setMatchingModalOpen(true);
+                      }}
+                      className="w-full h-9 rounded-lg bg-action hover:bg-action/90 text-on-action font-medium flex items-center justify-center gap-1.5 shadow-xs transition-colors"
+                    >
+                      <Bike className="size-3.5" />
+                      <span>Reassign Runner</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

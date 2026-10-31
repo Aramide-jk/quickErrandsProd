@@ -87,6 +87,65 @@ describe("buyer account demo flows", () => {
     );
   });
 
+  it("submits a runner application without granting runner access", () => {
+    const next = buyerDemoReducer(initialBuyerDemoState, {
+      type: "SUBMIT_RUNNER_APPLICATION",
+      submittedAt: "2026-10-31T10:00:00.000Z",
+      application: {
+        studentId: "ABU/SCI/2024/0123",
+        transport: "Bicycle",
+        services: ["food", "package"],
+        gasOptIn: true,
+        safetyAcknowledged: true,
+        ageConfirmed: true,
+        termsAccepted: true,
+        zones: ["Main Campus & Faculties"],
+        profilePhoto: "data:image/png;base64,photo",
+        identityDocument: {
+          type: "Student ID Card",
+          fileName: "student-id.png",
+          preview: "data:image/png;base64,id",
+        },
+      },
+    });
+
+    expect(next.profile.isRunner).toBe(false);
+    expect(next.profile.runnerApplication).toMatchObject({
+      status: "submitted",
+      studentId: "ABU/SCI/2024/0123",
+      gasOptIn: true,
+    });
+    expect(next.runnerProfile.kyc.status).toBe("pending");
+    expect(next.runnerProfile.work.gasStatus).toBe("pending");
+  });
+
+  it("activates runner access only after an admin approval action", () => {
+    const submitted = buyerDemoReducer(initialBuyerDemoState, {
+      type: "SUBMIT_RUNNER_APPLICATION",
+      submittedAt: "2026-10-31T10:00:00.000Z",
+      application: {
+        studentId: "ABU/SCI/2024/0123",
+        transport: "Bicycle",
+        services: ["food"],
+        gasOptIn: false,
+        safetyAcknowledged: false,
+        ageConfirmed: true,
+        termsAccepted: true,
+        zones: ["Main Campus & Faculties"],
+        profilePhoto: "data:image/png;base64,photo",
+        identityDocument: { type: "National ID", fileName: "national-id.png", preview: "data:image/png;base64,id" },
+      },
+    });
+    const approved = buyerDemoReducer(submitted, {
+      type: "REVIEW_RUNNER_APPLICATION",
+      status: "approved",
+    });
+
+    expect(approved.profile.isRunner).toBe(true);
+    expect(approved.profile.runnerApplication?.status).toBe("approved");
+    expect(approved.runnerProfile.kyc.status).toBe("verified");
+  });
+
   it("preserves saved-place add, edit, default and delete behavior", () => {
     const added = buyerDemoReducer(initialBuyerDemoState, {
       type: "ADD_PLACE",

@@ -28,6 +28,7 @@ export const routes = {
     profile: "/runner/profile",
   },
   vendor: {
+    apply: "/vendor/apply",
     overview: "/vendor/overview",
     orders: "/vendor/orders",
     catalog: "/vendor/catalog",

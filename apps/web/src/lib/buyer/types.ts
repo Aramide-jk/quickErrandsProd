@@ -157,6 +157,28 @@ export interface BuyerProfile {
   places: SavedPlace[];
   notificationsEnabled: boolean;
   isRunner?: boolean;
+  runnerApplication?: RunnerApplication;
+}
+
+export interface RunnerApplication {
+  status: "submitted" | "under_review" | "changes_requested" | "approved" | "rejected";
+  submittedAt: string;
+  studentId: string;
+  transport: RunnerProfile["work"]["transport"];
+  services: RunnerService[];
+  gasOptIn: boolean;
+  safetyAcknowledged: boolean;
+  ageConfirmed: boolean;
+  termsAccepted: boolean;
+  zones: string[];
+  profilePhoto: string;
+  identityDocument: {
+    type: "Student ID Card" | "National ID";
+    fileName: string;
+    preview: string;
+  };
+  transportDocument?: { fileName: string; preview: string };
+  reviewNote?: string;
 }
 
 export type RunnerKycStatus = "verified" | "pending" | "rejected";
@@ -315,6 +337,8 @@ export type BuyerDemoAction =
   | { type: "APPROVE_QUOTE"; conversationId: string; cartItem: CartItem }
   | { type: "SEND_MESSAGE"; conversationId: string; message: ChatMessage }
   | { type: "UPDATE_PROFILE"; profile: Partial<BuyerProfile> }
+  | { type: "SUBMIT_RUNNER_APPLICATION"; application: Omit<RunnerApplication, "status" | "submittedAt">; submittedAt: string }
+  | { type: "REVIEW_RUNNER_APPLICATION"; status: Exclude<RunnerApplication["status"], "submitted">; reviewNote?: string }
   | {
       type: "UPDATE_RUNNER_PROFILE";
       profile: Partial<

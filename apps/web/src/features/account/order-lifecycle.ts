@@ -40,16 +40,76 @@ export function inferLifecycleStage(order: DemoOrder): OrderLifecycleStage {
   const stage = order.stage.toLowerCase();
   if (stage.includes("reject")) return "rejected";
   if (stage.includes("payment failed")) return "payment_failed";
+  if (stage.includes("payment confirmed")) return "payment_confirmed";
   if (stage.includes("payment")) return "payment_required";
   if (stage.includes("prepar") || stage.includes("packing")) return "preparing";
-  if (stage.includes("runner assigned")) return "runner_assignment";
-  if (stage.includes("on the way") || stage.includes("pickup verified"))
+  if (stage.includes("runner assigned") || stage.includes("runner matching")) return "runner_assignment";
+  if (stage.includes("on the way") || stage.includes("pickup verified") || stage.includes("in transit"))
     return "pickup_delivery";
+  if (stage.includes("ready for collection") || stage.includes("ready for pickup"))
+    return "ready_for_pickup";
   if (stage.includes("confirm")) return "vendor_confirmation";
   return "request_submitted";
 }
 
-function deliveryStages(order: DemoOrder) {
+function expressDeliveryStages(order: DemoOrder) {
+  const noun = vendorNoun(order);
+  return [
+    {
+      id: "payment_confirmed",
+      label: "Payment confirmed",
+      description: "Payment verified and order automatically accepted.",
+    },
+    {
+      id: "preparing",
+      label: order.service === "grocery" ? "Packing order" : "Preparing order",
+      description: `${order.vendor ?? `The ${noun}`} has begun preparing your order.`,
+    },
+    {
+      id: "runner_assignment",
+      label: "Runner assignment",
+      description: "QuickErrand coordinates runner matching near pickup readiness.",
+    },
+    {
+      id: "pickup_delivery",
+      label: "Pickup & delivery",
+      description: "Your runner collects the order and delivers it to you.",
+    },
+    {
+      id: "delivered",
+      label: "Delivered",
+      description: "Order successfully completed.",
+    },
+  ];
+}
+
+function expressPickupStages(order: DemoOrder) {
+  const noun = vendorNoun(order);
+  return [
+    {
+      id: "payment_confirmed",
+      label: "Payment confirmed",
+      description: "Payment verified and order automatically accepted.",
+    },
+    {
+      id: "preparing",
+      label: order.service === "grocery" ? "Packing order" : "Preparing order",
+      description: `${order.vendor ?? `The ${noun}`} has begun preparing your order.`,
+    },
+    {
+      id: "ready_for_pickup",
+      label: "Ready for collection",
+      description: "Collect your order from the confirmed pickup point.",
+    },
+    {
+      id: "delivered",
+      label: "Collected",
+      description: "Pickup successfully completed.",
+    },
+  ];
+}
+
+function manualDeliveryStages(order: DemoOrder) {
   const noun = vendorNoun(order);
   return [
     {
@@ -90,7 +150,8 @@ function deliveryStages(order: DemoOrder) {
   ];
 }
 
-function pickupStages(order: DemoOrder) {
+function manualPickupStages(order: DemoOrder) {
+  const noun = vendorNoun(order);
   return [
     {
       id: "request_submitted",
@@ -100,7 +161,7 @@ function pickupStages(order: DemoOrder) {
     {
       id: "vendor_confirmation",
       label: vendorLabel(order),
-      description: `Waiting for the ${vendorNoun(order)} to confirm availability and final price.`,
+      description: `Waiting for the ${noun} to confirm availability and final price.`,
     },
     {
       id: "payment",
@@ -114,7 +175,7 @@ function pickupStages(order: DemoOrder) {
     },
     {
       id: "ready_for_pickup",
-      label: "Ready for pickup",
+      label: "Ready for collection",
       description: "Collect your order from the confirmed pickup point.",
     },
     {
@@ -238,7 +299,12 @@ const serviceStages: Record<
   ],
 };
 
-function normalizedStageId(stage: OrderLifecycleStage) {
+function normalizedStageId(stage: OrderLifecycleStage, isExpress: boolean) {
+  if (isExpress) {
+    if (stage === "payment_required" || stage === "payment_confirmed")
+      return "payment_confirmed";
+    return stage;
+  }
   if (
     stage === "payment_required" ||
     stage === "payment_confirmed" ||
@@ -250,27 +316,59 @@ function normalizedStageId(stage: OrderLifecycleStage) {
 
 export function deriveOrderLifecycle(order: DemoOrder): LifecycleStep[] {
   const stage = inferLifecycleStage(order);
-  const base =
+  const isExpress = order.checkoutMode === "express";
+  const isPickup = order.fulfillment === "pickup";
+
+  let base: Array<{ id: string; label: string; description: string }>;
+  if (
     order.service === "food" ||
     order.service === "grocery" ||
     order.service === "pharmacy"
-      ? order.fulfillment === "pickup"
-        ? pickupStages(order)
-        : deliveryStages(order)
-      : serviceStages[order.service];
-  const currentId = normalizedStageId(stage);
+  ) {
+    if (isExpress) {
+      base = isPickup ? expressPickupStages(order) : expressDeliveryStages(order);
+    } else {
+      base = isPickup ? manualPickupStages(order) : manualDeliveryStages(order);
+    }
+  } else {
+    base = serviceStages[order.service];
+  }
+
+  const currentId = normalizedStageId(stage, isExpress);
   const currentIndex = base.findIndex((item) => item.id === currentId);
   const terminal = TERMINAL_STAGES.includes(stage);
+
   return base.map((item, index) => {
     const event = order.lifecycleHistory?.find(
-      (entry) => normalizedStageId(entry.stage) === item.id,
+      (entry) => normalizedStageId(entry.stage, isExpress) === item.id,
     );
     let state: LifecycleVisualState = "upcoming";
-    if (event || (!terminal && currentIndex >= 0 && index < currentIndex))
+
+    if (event || (!terminal && currentIndex >= 0 && index < currentIndex)) {
       state = "completed";
-    if (!terminal && item.id === currentId) state = "current";
-    if (stage === "payment_confirmed" && item.id === "payment")
+    }
+
+    if (!terminal && item.id === currentId) {
+      if (isExpress && stage === "payment_confirmed" && item.id === "payment_confirmed") {
+        state = "completed";
+      } else {
+        state = "current";
+      }
+    }
+
+    // In Express orders, if the current stage is payment_confirmed, the preparing step is currently active
+    if (!terminal && isExpress && stage === "payment_confirmed" && item.id === "preparing") {
+      state = "current";
+    }
+
+    // After verified payment, Payment Confirmed is completed
+    if (stage === "payment_confirmed" && item.id === "payment_confirmed") {
       state = "completed";
+    }
+    if (stage === "payment_confirmed" && item.id === "payment") {
+      state = "completed";
+    }
+
     return {
       ...item,
       label:
@@ -302,7 +400,9 @@ export function canPayOrder(order: DemoOrder) {
   return (
     ["payment_required", "payment_failed"].includes(
       inferLifecycleStage(order),
-    ) && order.priceRevision?.status !== "pending"
+    ) &&
+    order.priceRevision?.status !== "pending" &&
+    order.paymentStatus !== "confirmed"
   );
 }
 
@@ -400,6 +500,9 @@ export function currentOrderMessage(order: DemoOrder) {
     };
     return packageMessages[stage];
   }
+  const isExpress = order.checkoutMode === "express";
+  const isPickup = order.fulfillment === "pickup";
+
   const messages: Record<
     OrderLifecycleStage,
     {
@@ -425,12 +528,18 @@ export function currentOrderMessage(order: DemoOrder) {
     },
     payment_confirmed: {
       title: "Payment confirmed",
-      body: `Payment is complete. ${name} can begin preparing your order.`,
+      body: isExpress
+        ? isPickup
+          ? `Payment verified. ${name} will prepare your order for collection.`
+          : `Payment verified. ${name} will prepare your order. QuickErrand will coordinate runner matching near readiness.`
+        : `Payment is complete. ${name} can begin preparing your order.`,
       tone: "success",
     },
     preparing: {
-      title: "Your order is being prepared",
-      body: "QuickErrand will coordinate runner matching near readiness.",
+      title: order.service === "grocery" ? "Your order is being packed" : "Your order is being prepared",
+      body: isPickup
+        ? `${name} is preparing your order for collection.`
+        : "QuickErrand will coordinate runner matching near readiness.",
       tone: "success",
     },
     runner_assignment: {

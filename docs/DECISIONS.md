@@ -19,20 +19,21 @@ This log separates user-approved product requirements from technical recommendat
 | Buyer Wallet | Refund history/status, original-method refund where supported; credits only under approved model | No forced refund-as-credit, top-ups, transfers, or unrestricted cash-out |
 | Runner Wallet | Pending/available earnings, tips, payouts and transaction history | Separate from buyer credits; displayed obligation is not proof of bank settlement |
 | Codebase inspiration | Use Prechop only as reference for clean file/folder organization, component conventions, design-system structure, readability | Do not copy product functions, source code, naming/brand assets, or assume its architecture is automatically right |
+| Checkout architecture | Approved hybrid model | Dual checkout modes determined by structured vendor and order eligibility data: (A) Express Checkout ("Pay ₦X" + auto-acceptance) for eligible Food & Drinks vendors with fixed pricing, auto-acceptance enabled, "Open" status, and runner capacity; (B) Manual Confirmation ("Submit order request" → vendor review → buyer approves revisions → payment) for Groceries & Shops, manual kitchens, and price-revision items. Pickup orders are strictly isolated from runner dispatch. |
 
 ## Accepted technical direction / recommendations
 
-| Topic | Status | Direction and trade-off |
-|---|---|---|
-| Backend architecture | Accepted direction | Modular monolith, shared domain capabilities, distinct service workflows; avoid premature microservices |
-| Persistence | Recommended | PostgreSQL + PostGIS for transactional, financial, and spatial constraints; requires schema/migration discipline |
-| Async | Recommended | Transactional outbox and durable workers/jobs for financial, dispatch and schedule side effects; additional operational component buys recovery/retry guarantees |
-| API/web stack | Recommended, not final | TypeScript, Next.js web, NestJS API; validate team skill, deployment and SSR requirements before lock-in |
+| Backend architecture | Accepted direction | NestJS + TypeScript modular monolith (`apps/api`), shared domain capabilities, distinct service workflows, separate durable background worker process; avoid premature microservices |
+| Persistence | Accepted direction | PostgreSQL 16 + PostGIS 3 for transactional, financial, and spatial constraints; reviewed additive migrations |
+| Async and queues | Accepted direction | Redis 7 + BullMQ for queues and distributed locking; transactional outbox for reliable async event delivery |
+| Storage | Accepted direction | Cloudflare R2 (production) + MinIO (local Docker/test); S3-compatible `@aws-sdk/client-s3`. Segregated public CDN bucket (storefront/menus) and locked private bucket with 5-minute presigned URLs (KYC/identity) |
+| API/web stack | Accepted direction | TypeScript, Next.js web (`apps/web`), NestJS API (`apps/api`), Docker Compose containerization |
 | Runner surface | Recommended, not final | React Native/Expo Android-first; native capability adds permission and release overhead but supports field-work requirements |
 | Web styling | Approved | Tailwind CSS with shared semantic tokens and solid-colour UI surfaces; do not reproduce Prechop appearance; see ADR-0005 |
 | Data and time | Recommended standard | Integer minor units and explicit currency; UTC instants plus named `Africa/Lagos` timezone for scheduled windows |
 | Financial record | Recommended | Append-only balanced double-entry journal; provider and bank reconciliation; ledger-derived views, not mutable balances |
 | Wallet boundary | Product split approved; financial model unresolved | Buyer credits and runner payables are separate legal/accounting concepts. Internal records do not imply QuickErrand holds customer funds or may issue e-money. |
+| Implementation priority | Approved direction | Complete non-financial production backend first (Auth, Users, Vendors, Catalogs, Runner Onboarding, Orders, Dispatch, PostGIS tracking, Scheduling, Messaging, Admin). Live Paystack checkout, vendor split settlements, runner bank payouts, and wallet custody are deferred. Payment-ready schema interfaces and test-only simulation maintained. |
 
 ## Decisions requiring approval before implementation
 

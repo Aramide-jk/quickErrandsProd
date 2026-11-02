@@ -193,4 +193,24 @@ describe("vendor workspace safeguards", () => {
     ]);
     expect(mackd?.addOns?.map((addOn) => addOn.name)).toContain("Extra suya");
   });
+
+  it("identifies express checkout orders with confirmed payment in preparing status", () => {
+    const expressOrder = vendorWorkspaceSeed.orders.find(
+      (order) => order.id === "VO-24008",
+    );
+    expect(expressOrder).toBeDefined();
+    expect(expressOrder?.checkoutMode).toBe("express");
+    expect(expressOrder?.payment).toBe("Payment confirmed");
+    expect(expressOrder?.status).toBe("Preparing");
+  });
+
+  it("identifies manual confirmation orders with awaiting response status", () => {
+    const manualOrder = vendorWorkspaceSeed.orders.find(
+      (order) => order.id === "VO-24021",
+    );
+    expect(manualOrder).toBeDefined();
+    expect(manualOrder?.checkoutMode).toBe("manual");
+    expect(manualOrder?.payment).toBe("Awaiting buyer payment");
+    expect(manualOrder?.status).toBe("Awaiting response");
+  });
 });

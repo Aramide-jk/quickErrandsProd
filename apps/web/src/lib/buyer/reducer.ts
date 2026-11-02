@@ -187,6 +187,30 @@ export function buyerDemoReducer(
     case "CLEAR_CART":
       return { ...state, cart: [] };
     case "CREATE_ORDER": {
+      const checkoutMode = action.input.checkoutMode ?? "manual";
+      const isExpress = checkoutMode === "express";
+      const isPickup = action.input.fulfillment === "pickup";
+      const lifecycleStage =
+        action.input.lifecycleStage ??
+        (isExpress ? ("payment_confirmed" as const) : ("request_submitted" as const));
+      const paymentStatus =
+        action.input.paymentStatus ??
+        (isExpress ? ("confirmed" as const) : ("not_required" as const));
+      const stage =
+        isExpress
+          ? "Payment confirmed"
+          : action.input.scheduledWindow
+            ? "Window requested"
+            : "Awaiting confirmation";
+      const nextStep =
+        isExpress
+          ? isPickup
+            ? "The kitchen is preparing your order for collection."
+            : "The kitchen is preparing your order. QuickErrand will match a runner near readiness."
+          : action.input.scheduledWindow
+            ? "Capacity will be rechecked before near-time dispatch."
+            : "The provider must confirm availability and final pricing.";
+
       const order = {
         id: action.input.id,
         service: action.input.service,
@@ -194,22 +218,20 @@ export function buyerDemoReducer(
         vendor: action.input.vendor,
         placedAt: action.input.occurredAt,
         status: action.input.scheduledWindow ? "scheduled" : "active",
-        stage: action.input.scheduledWindow
-          ? "Window requested"
-          : "Awaiting confirmation",
-        nextStep: action.input.scheduledWindow
-          ? "Capacity will be rechecked before near-time dispatch."
-          : "The provider must confirm availability and final pricing.",
+        stage,
+        nextStep,
         totalMinor: action.input.totalMinor,
+        checkoutMode,
         scheduledWindow: action.input.scheduledWindow,
-        lifecycleStage: "request_submitted" as const,
+        lifecycleStage,
         lifecycleHistory: [
           {
-            stage: "request_submitted" as const,
+            stage: lifecycleStage,
             occurredAt: action.input.occurredAt,
+            label: isExpress ? "Payment confirmed" : "Request submitted",
           },
         ],
-        paymentStatus: "not_required" as const,
+        paymentStatus,
         fulfillment: action.input.fulfillment,
         items: action.input.items,
         deliveryAddress: action.input.deliveryAddress,

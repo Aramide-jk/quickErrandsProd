@@ -97,19 +97,26 @@ export function OrderDetailScreen({ id }: { id: string }) {
       backLabel="Orders"
       description={`${order.vendor ? `${order.vendor} · ` : ""}${formatLagosDate(order.placedAt)}`}
       actions={
-        <StatusPill
-          tone={
-            order.status === "active"
-              ? "info"
-              : order.status === "completed"
-                ? "success"
-                : order.status === "cancelled"
-                  ? "warning"
-                  : "neutral"
-          }
-        >
-          {order.status}
-        </StatusPill>
+        <div className="flex items-center gap-2">
+          {order.checkoutMode === "express" && (
+            <span className="rounded-full bg-success-soft px-2.5 py-1 text-xs font-medium text-success">
+              Express order
+            </span>
+          )}
+          <StatusPill
+            tone={
+              order.status === "active"
+                ? "info"
+                : order.status === "completed"
+                  ? "success"
+                  : order.status === "cancelled"
+                    ? "warning"
+                    : "neutral"
+            }
+          >
+            {order.status}
+          </StatusPill>
+        </div>
       }
     >
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">

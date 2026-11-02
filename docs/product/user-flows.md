@@ -12,9 +12,29 @@
 
 ## Food & Drinks
 
-Services → Food & Drinks → available restaurant/food vendor directory → vendor storefront → menu categories → product → required variants/optional add-ons and quantity → cart → pickup or delivery → ASAP or valid service window → fee/runner mode if delivery → vendor-confirmation request → approve any revision → final quote/payment → fulfillment tracking → handover proof → rating/optional tip.
+Services → Food & Drinks → available restaurant/food vendor directory → vendor storefront → menu categories → product → required variants/optional add-ons and quantity → cart → pickup or delivery → ASAP or valid service window → fee/runner mode if delivery.
 
-On mobile, customization is an accessible bottom sheet; on desktop it is a dialog. The vendor configures options, price, stock, hours, capacity, and busy/pause state. For **delivery**, vendor acceptance and runner provisional acceptance precede payment capture/confirmed preparation according to the PSP-approved sequence. **Pickup** follows its separate no-runner path: vendor acceptance, buyer-approved quote, payment capture, and preparation; there is no delivery charge.
+The frontend determines the checkout mode dynamically based on structured eligibility data:
+
+### A. Express Checkout (Eligible Kitchens)
+For approved Food & Drinks vendors with `autoAcceptOrders: true`, `status: "Open"`, fixed non-zero item prices, and available runner capacity:
+- Buyer reviews the full order total and clicks **Pay ₦X**.
+- Order is confirmed immediately upon payment verification without a waiting screen.
+- Kitchen begins preparation immediately with payment confirmed.
+- QuickErrand coordinates runner assignment near readiness for delivery orders.
+- **Express Delivery Timeline (5 stages):** 1. Payment confirmed → 2. Preparing order → 3. Runner assignment → 4. Pickup & delivery → 5. Delivered.
+- **Express Pickup Timeline (4 stages, strictly no runner steps):** 1. Payment confirmed → 2. Preparing order → 3. Ready for collection → 4. Collected.
+
+### B. Manual Confirmation (Standard Flow)
+For vendors requiring explicit review, Groceries & Shops by default, price revision items, or when runner capacity is constrained:
+- Buyer clicks **Submit order request**.
+- Vendor reviews availability and proposes any needed price changes.
+- Buyer explicitly approves proposed changes before payment is enabled.
+- Buyer reviews the confirmed total and completes payment.
+- **Manual Delivery Timeline (7 stages):** 1. Request submitted → 2. Kitchen confirmation → 3. Payment → 4. Preparing order → 5. Runner assignment → 6. Pickup & delivery → 7. Delivered.
+- **Manual Pickup Timeline (6 stages, strictly no runner steps):** 1. Request submitted → 2. Kitchen confirmation → 3. Payment → 4. Preparing order → 5. Ready for collection → 6. Collected.
+
+On mobile, customization is an accessible bottom sheet; on desktop it is a dialog. The vendor configures options, price, stock, hours, capacity, and busy/pause state. Pickup orders never enter runner dispatch or display delivery steps.
 
 ## Groceries & Shops
 

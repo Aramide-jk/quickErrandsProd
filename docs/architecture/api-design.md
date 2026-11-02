@@ -1,20 +1,17 @@
-# Proposed API Architecture and Contracts
+# Approved API Architecture and Endpoint Contracts
 
-**Status:** Proposed design; not implemented. This document describes intended API boundaries and representative contracts for review. Endpoint names, schemas, provider choices, and error codes below are illustrative—not approved implementation contracts. No runtime behavior is implied.
+**Status:** Approved API engineering specification. This document defines the versioned REST API (`/api/v1`), DTO schemas, request/response models, authorization requirements, and WebSocket events across Buyer, Vendor, Runner, and Super Admin workflows. Live payment integrations are deferred; payment simulation is strictly isolated for development/testing.
 
-This API supports six planned customer-facing services: Food & Drinks, Groceries & Shops, Send Package, Custom Errand, Cooking Gas Refill, and Laundry & Dry Cleaning. The intended MVP comprises the first five, with Gas Refill activation gated on legal, provider, transport, safety, and insurance approval. Laundry is a later phase. A service being in scope does not mean it is enabled in every zone or available to every user. See [MVP scope](../product/mvp-scope.md).
-
-The API follows the modular-monolith boundaries in [Architecture Baseline](architecture-baseline.md) and the separate workflow/state histories in [Order Workflows](order-workflows.md). It is an architectural proposal only. OpenAPI, executable schemas, and deployed endpoints are future artifacts.
+This API supports QuickErrand's core multi-service marketplace launching at Ahmadu Bello University (ABU), Zaria: Food & Drinks, Groceries & Shops, Send Package, and Custom Errand. Cooking Gas Refill remains safety-gated under explicit admin controls; Laundry is scheduled for a future release.
 
 ## Design principles
 
-1. Keep customer-facing service flows distinct while reusing infrastructure through explicit module interfaces.
-2. Treat every request as untrusted, including authenticated requests. Validate shape, bounds, enum values, ownership, current state, and business eligibility on the server.
-3. Authorize per request against both actor and resource. A client-provided role, owner ID, service type, price, status, or runner ID is not evidence of permission.
-4. Return accepted terms and authoritative server-calculated amounts explicitly. Persist immutable versions/snapshots so later catalog, policy, or fee edits cannot rewrite an accepted request.
-5. Keep order, vendor confirmation, quote, payment, dispatch, schedule, and fulfillment histories independently versioned. A summary status is derived for display and is never the sole source of truth.
-6. Make externally retried commands idempotent and make partial failure observable and recoverable. A database transaction does not include an external PSP, map, messaging, or push provider call.
-7. Minimize disclosure of precise addresses, phone numbers, location, package contents, and sensitive task details; reveal each only to the parties and at the stage that need it.
+1. **Role-Based & Resource-Authorized:** Every endpoint enforces JWT authentication and resource ownership checks (e.g., a buyer can only read their own orders; a vendor can only update their own catalog).
+2. **Strict Server-Controlled Business Rules:** Prices, delivery fees, service charges, order statuses, and runner assignments are strictly computed and controlled by the backend. Client totals and status overrides are rejected.
+3. **Integer Minor Units:** All monetary values are integer Kobo (`amount_kobo`) with ISO currency `NGN`. Floating-point numbers are prohibited in contracts.
+4. **Idempotency & Concurrency:** All state-changing POST/PATCH commands require an `Idempotency-Key` header. High-contention operations (e.g., runner offer acceptance) return `409 Conflict` on lost races.
+5. **Clear Error Format:** Uniform JSON error envelopes with structured error codes, messages, and validation error arrays.
+6. **Payment Deferral & Simulation Boundary:** Live Paystack routes are blocked in production. A dedicated simulation route (`POST /api/v1/orders/:id/simulate-payment`) is provided for automated end-to-end testing in non-production environments only.
 
 ## API shape and versioning
 
@@ -85,6 +82,214 @@ Names below describe conceptual API capabilities; example paths are not approved
 | Trust, Support & Operations | cases, evidence, scoped admin actions, audit review | Staff actions are permissioned, reasoned, logged, and financially reconcilable |
 
 These are API ownership boundaries, not necessarily independently deployed services. No endpoint should write another module's tables directly. Commands cross module interfaces; state change and outbox intent are committed together where they share the database.
+
+---
+
+## Authoritative Endpoint Contracts
+
+### 1. Identity, Authentication & Profile (`/api/v1/auth`, `/api/v1/users`)
+
+| Method | Endpoint | Auth | Description |
+|---|---|:---:|---|
+| `POST` | `/api/v1/auth/register` | Public | Register new user account with phone, email, password, full name. |
+| `POST` | `/api/v1/auth/login` | Public | Authenticate with email/phone + password; returns access & refresh tokens. |
+| `POST` | `/api/v1/auth/refresh` | Public | Exchange refresh token for a new access token (rotation enforced). |
+| `POST` | `/api/v1/auth/logout` | Bearer | Revoke active session and refresh token. |
+| `GET` | `/api/v1/users/me` | Bearer | Get authenticated user profile and eligible roles. |
+| `PATCH` | `/api/v1/users/me` | Bearer | Update user profile details. |
+| `GET` | `/api/v1/users/me/addresses` | Bearer | List saved delivery locations (hostel, room, notes). |
+| `POST` | `/api/v1/users/me/addresses` | Bearer | Create a new saved delivery location with PostGIS coordinates. |
+
+**Login Response Example (`200 OK`):**
+```json
+{
+  "accessToken": "eyJhbGciOiJIUzI1NiIsIn...",
+  "refreshToken": "d7a8f1b4-e2b8-4f3b...",
+  "expiresIn": 900,
+  "user": {
+    "id": "018f2d5e-8b1a-7b29-b68e-9c2b4c1a7d8e",
+    "email": "student@abu.edu.ng",
+    "phone": "+2348012345678",
+    "fullName": "Ibrahim Musa",
+    "roles": ["BUYER", "RUNNER"],
+    "activeRole": "BUYER"
+  }
+}
+```
+
+---
+
+### 2. Campus & Geofencing (`/api/v1/campuses`)
+
+| Method | Endpoint | Auth | Description |
+|---|---|:---:|---|
+| `GET` | `/api/v1/campuses` | Public | List active campuses (e.g., ABU Samaru, ABU Kongo). |
+| `GET` | `/api/v1/campuses/:code/landmarks` | Public | List curated landmarks, hostels, faculties for a campus. |
+| `GET` | `/api/v1/campuses/:code/zones` | Public | Get active PostGIS service zones and operating boundaries. |
+
+---
+
+### 3. Cloudflare R2 Storage Service (`/api/v1/storage`)
+
+| Method | Endpoint | Auth | Description |
+|---|---|:---:|---|
+| `POST` | `/api/v1/storage/presigned-upload` | Bearer | Generate a presigned PUT URL for Cloudflare R2 direct client upload. |
+| `GET` | `/api/v1/storage/private-url/:key` | Admin | Get temporary (5-min) signed download URL for private KYC docs. |
+
+**Presigned Upload Request:**
+```json
+{
+  "folder": "catalog-items",
+  "mimeType": "image/webp",
+  "fileSizeBytes": 450000
+}
+```
+**Presigned Upload Response (`200 OK`):**
+```json
+{
+  "uploadUrl": "https://<account>.r2.cloudflarestorage.com/quickerrand-public/catalog-items/uuid.webp?X-Amz-Signature=...",
+  "fileKey": "catalog-items/uuid.webp",
+  "publicUrl": "https://cdn.quickerrand.ng/catalog-items/uuid.webp",
+  "expiresInSeconds": 300
+}
+```
+
+---
+
+### 4. Buyer Commerce & Orders (`/api/v1/buyer`, `/api/v1/orders`)
+
+| Method | Endpoint | Auth | Description |
+|---|---|:---:|---|
+| `GET` | `/api/v1/vendors` | Public | Discover verified vendors filtered by campus, category, open status. |
+| `GET` | `/api/v1/vendors/:slug/catalog` | Public | Get vendor store details, categories, items, and option groups. |
+| `POST` | `/api/v1/orders/quote` | Bearer | Compute authoritative price quote, determine `checkoutMode` (`EXPRESS` vs `MANUAL`), and evaluate auto-acceptance eligibility. |
+| `POST` | `/api/v1/orders` | Bearer | Create order with `Idempotency-Key` and `checkoutMode`. Leases inventory hold during payment window. |
+| `GET` | `/api/v1/orders` | Bearer | List authenticated buyer's orders with cursor pagination and status filters. |
+| `GET` | `/api/v1/orders/:id` | Bearer | Get full order status, line items, checkout mode, and dynamic timeline milestones. |
+| `POST` | `/api/v1/orders/:id/confirm-price` | Bearer | Buyer explicitly approves vendor's proposed price/stock revision in manual flow. |
+| `GET` | `/api/v1/orders/:id/tracking` | Bearer | Get live runner location and route polyline for active delivery order (404/disabled for pickup). |
+| `POST` | `/api/v1/orders/:id/cancel` | Bearer | Cancel order (allowed before preparation/assignment; triggers automatic inventory release & refund). |
+
+**Quote Response Example (`POST /api/v1/orders/quote`):**
+```json
+{
+  "quoteId": "018f2d5e-8b1a-7b29-b68e-9c2b4c1a7d11",
+  "checkoutMode": "EXPRESS",
+  "isExpressEligible": true,
+  "eligibilityReason": "Approved kitchen with automatic acceptance and valid runner capacity",
+  "currency": "NGN",
+  "subtotalKobo": 320000,
+  "deliveryFeeKobo": 50000,
+  "platformServiceFeeKobo": 20000,
+  "tipKobo": 10000,
+  "totalKobo": 400000,
+  "fulfillmentMode": "DELIVERY",
+  "expiresAt": "2026-11-02T01:15:00.000Z"
+}
+```
+
+**Order Creation Request (`POST /api/v1/orders`):**
+```json
+{
+  "serviceType": "FOOD_AND_DRINKS",
+  "campusId": "018f2d5e-8b1a-7b29-b68e-9c2b4c1a7d8e",
+  "vendorId": "018f2d5e-8b1a-7b29-b68e-9c2b4c1a7d9f",
+  "quoteId": "018f2d5e-8b1a-7b29-b68e-9c2b4c1a7d11",
+  "checkoutMode": "EXPRESS",
+  "fulfillmentMode": "DELIVERY",
+  "deliveryLocation": {
+    "addressText": "Danfodio Hall, Room 14, Main Campus",
+    "latitude": 11.152345,
+    "longitude": 7.648123
+  },
+  "items": [
+    {
+      "catalogItemId": "018f2d5e-8b1a-7b29-b68e-9c2b4c1a7d55",
+      "quantity": 2,
+      "selectedOptionIds": ["018f2d5e-8b1a-7b29-b68e-9c2b4c1a7d66"]
+    }
+  ],
+  "customerNote": "Please add extra pepper"
+}
+```
+
+---
+
+### 5. Vendor Operations (`/api/v1/vendor`)
+
+| Method | Endpoint | Auth | Description |
+|---|---|:---:|---|
+| `POST` | `/api/v1/vendor/register` | Bearer | Submit vendor application with store details and CAC documents. |
+| `GET` | `/api/v1/vendor/stores/me` | Vendor | Get vendor's store profile, hours, `autoAcceptOrders` setting, and completeness. |
+| `PATCH` | `/api/v1/vendor/stores/:id/settings` | Vendor | Toggle store open/close status and `autoAcceptOrders` flag. |
+| `GET` | `/api/v1/vendor/orders` | Vendor | List actionable orders. Express orders appear as `PREPARING` with payment confirmed. |
+| `POST` | `/api/v1/vendor/orders/:id/confirm` | Vendor | Manual flow: Accept availability and commit preparation time. |
+| `POST` | `/api/v1/vendor/orders/:id/revise-price` | Vendor | Manual flow: Propose versioned price/substitution revision for buyer approval. |
+| `POST` | `/api/v1/vendor/orders/:id/reject` | Vendor | Reject order with structured reason code. |
+| `POST` | `/api/v1/vendor/orders/:id/ready` | Vendor | Mark order ready for runner pickup (or counter collection). |
+| `POST` | `/api/v1/vendor/catalog/items` | Vendor | Create new menu item with pricing in kobo. |
+| `PATCH` | `/api/v1/vendor/catalog/items/:id` | Vendor | Update catalog item price, availability, or options. |
+
+---
+
+### 6. Runner Operations & Dispatch (`/api/v1/runner`)
+
+| Method | Endpoint | Auth | Description |
+|---|---|:---:|---|
+| `POST` | `/api/v1/runner/register` | Bearer | Onboard as runner; upload student ID & NIN (private R2 bucket). |
+| `PATCH` | `/api/v1/runner/status` | Runner | Toggle online/offline shift status. |
+| `POST` | `/api/v1/runner/location` | Runner | Periodic heartbeat with PostGIS latitude, longitude, and accuracy. |
+| `GET` | `/api/v1/runner/offers` | Runner | List active nearby dispatch offers pending response. |
+| `POST` | `/api/v1/runner/offers/:id/accept` | Runner | **Atomic offer claim**. Returns `409 Conflict` if another runner won. |
+| `POST` | `/api/v1/runner/offers/:id/decline` | Runner | Decline offer; system routes to next runner in pool. |
+| `GET` | `/api/v1/runner/jobs/active` | Runner | Get currently active assigned delivery job with route details. |
+| `POST` | `/api/v1/runner/jobs/:id/pickup` | Runner | Confirm pickup by validating vendor pickup PIN. |
+| `POST` | `/api/v1/runner/jobs/:id/deliver` | Runner | Complete delivery by validating buyer delivery PIN. |
+
+---
+
+### 7. Super Admin Operations (`/api/v1/admin`)
+
+| Method | Endpoint | Auth | Description |
+|---|---|:---:|---|
+| `GET` | `/api/v1/admin/vendors/pending` | Admin | Review pending vendor applications. |
+| `POST` | `/api/v1/admin/vendors/:id/verify` | Admin | Approve or reject vendor verification. |
+| `GET` | `/api/v1/admin/runners/pending` | Admin | Review pending runner applications. |
+| `POST` | `/api/v1/admin/runners/:id/verify` | Admin | Approve or reject general runner onboarding. |
+| `POST` | `/api/v1/admin/runners/:id/grant-gas` | Admin | **Strictly gated**: Grant Cooking Gas eligibility (audited). |
+| `GET` | `/api/v1/admin/dispatch/active-jobs` | Admin | Live campus dispatch oversight map. |
+| `GET` | `/api/v1/admin/audit-logs` | Admin | Immutable administrative audit log inspection. |
+| `PATCH` | `/api/v1/admin/service-zones/:id` | Admin | Toggle service zone status or service capabilities. |
+
+---
+
+### 8. Payment Deferral & Test Simulation Endpoint
+
+In accordance with project priorities, live Paystack routes are blocked:
+* Real payment gateways are not invoked.
+* A simulation endpoint is exposed strictly for automated tests:
+
+| Method | Endpoint | Auth | Environment Gate | Description |
+|---|---|:---:|:---:|---|
+| `POST` | `/api/v1/orders/:id/simulate-payment` | Bearer | **NON-PROD ONLY** | Simulates payment confirmation in dev/test. Returns `403 Forbidden` if `NODE_ENV === 'production'`. |
+
+**Simulation Request:**
+```json
+{
+  "channel": "SIMULATED_CARD",
+  "simulationKey": "TEST_ENV_SIMULATION_TOKEN"
+}
+```
+**Simulation Response (`200 OK` in test, `403 Forbidden` in prod):**
+```json
+{
+  "status": "SIMULATED_PAYMENT_CONFIRMED",
+  "orderId": "018f2d5e-8b1a-7b29-b68e-9c2b4c1a7d8e",
+  "simulatedReference": "SIM-PAY-983471029",
+  "amountKobo": 480000,
+  "currency": "NGN"
+}
+```
 
 ## Quote and version contract
 

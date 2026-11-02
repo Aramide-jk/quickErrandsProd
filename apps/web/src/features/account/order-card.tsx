@@ -119,9 +119,14 @@ export function OrderCard({ order }: { order: DemoOrder }) {
             <span className="text-[11px] lg:text-xs">Amount</span>
           </div>
         </div>
-        <span className="absolute right-3 top-4 lg:static">
+        <div className="absolute right-3 top-4 flex items-center gap-1.5 lg:static">
+          {order.checkoutMode === "express" && (
+            <span className="inline-flex items-center rounded-full bg-surface-brand-soft px-2 py-0.5 text-[10px] font-medium text-action">
+              Express
+            </span>
+          )}
           <StatusPill tone={statusTone}>{order.status}</StatusPill>
-        </span>
+        </div>
       </div>
       <div className="mx-3 border-t border-border bg-red-600 lg:mx-5" />
       <div

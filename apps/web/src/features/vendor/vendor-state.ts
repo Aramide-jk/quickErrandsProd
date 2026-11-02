@@ -517,6 +517,7 @@ const initialState: VendorWorkspaceState = {
       placedAt: "2026-10-27T12:20:00.000Z",
       fulfillment: "QuickErrand delivery",
       fulfillmentReadiness: "awaiting_dispatch",
+      checkoutMode: "manual",
     },
     {
       id: "VO-24008",
@@ -532,6 +533,7 @@ const initialState: VendorWorkspaceState = {
       placedAt: "2026-10-27T11:40:00.000Z",
       fulfillment: "QuickErrand delivery",
       fulfillmentReadiness: "ready",
+      checkoutMode: "express",
     },
     {
       id: "VO-24004",
@@ -548,6 +550,7 @@ const initialState: VendorWorkspaceState = {
       placedAt: "2026-10-27T10:15:00.000Z",
       fulfillment: "Pickup",
       fulfillmentReadiness: "ready",
+      checkoutMode: "manual",
     },
     {
       id: "VO-24031",
@@ -563,6 +566,7 @@ const initialState: VendorWorkspaceState = {
       placedAt: "2026-10-27T12:35:00.000Z",
       fulfillment: "QuickErrand delivery",
       fulfillmentReadiness: "ready",
+      checkoutMode: "manual",
     },
     {
       id: "VO-24042",
@@ -578,6 +582,7 @@ const initialState: VendorWorkspaceState = {
       placedAt: "2026-10-27T13:10:00.000Z",
       fulfillment: "QuickErrand delivery",
       fulfillmentReadiness: "ready",
+      checkoutMode: "manual",
     },
     {
       id: "VO-24056",
@@ -594,6 +599,7 @@ const initialState: VendorWorkspaceState = {
       placedAt: "2026-10-27T12:50:00.000Z",
       fulfillment: "Approved provider delivery",
       fulfillmentReadiness: "specialist_review",
+      checkoutMode: "manual",
     },
   ],
   inquiries: [

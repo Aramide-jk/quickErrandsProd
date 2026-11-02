@@ -3,5 +3,10 @@ packages:
   - "packages/*"
 
 allowBuilds:
+  '@scarf/scarf': false
+  '@swc/core': true
+  argon2: true
+  esbuild: true
+  msgpackr-extract: true
   sharp: false
   unrs-resolver: false

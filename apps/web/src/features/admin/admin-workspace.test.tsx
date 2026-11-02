@@ -33,7 +33,11 @@ describe("Super Admin Workspace & Governance", () => {
   });
 
   it("renders the Runners module with decoupled availability and service eligibility", () => {
-    render(<AdminWorkspace view="runners" />);
+    render(
+      <BuyerDemoProvider>
+        <AdminWorkspace view="runners" />
+      </BuyerDemoProvider>,
+    );
     expect(screen.getAllByText("Runner Fleet Operations & Verification")[0]).toBeInTheDocument();
     expect(screen.getAllByText("Sulaiman Ahmed")[0]).toBeInTheDocument();
     expect(screen.getAllByText("Habib Kassim")[0]).toBeInTheDocument();

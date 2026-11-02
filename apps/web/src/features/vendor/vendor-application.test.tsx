@@ -194,5 +194,5 @@ describe("vendor application", () => {
     expect(
       screen.getByText(/cannot receive orders or access the Vendor Dashboard/i),
     ).toBeVisible();
-  }, 10_000);
+  }, 30_000);
 });

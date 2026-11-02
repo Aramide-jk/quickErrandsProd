@@ -53,6 +53,7 @@ export interface Vendor {
   deliveryMinor: number;
   description: string;
   products: Product[];
+  autoAcceptOrders?: boolean;
 }
 
 export function productSearchText(product: Product) {
@@ -88,6 +89,7 @@ export const vendors: Vendor[] = [
     status: "Open",
     eta: "15–25 mins",
     deliveryMinor: 50000,
+    autoAcceptOrders: true,
     description: "Fresh campus favourites, cooked daily and packed with care.",
     products: [
       {

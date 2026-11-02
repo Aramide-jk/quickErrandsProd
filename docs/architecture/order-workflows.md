@@ -15,34 +15,156 @@ Do not use one universal `order.status` to represent independent concerns. Maint
 
 The customer-facing summary is derived. Each transition records actor/system, timestamp, reason, version, and correlation ID. Accepted order/task details and quotes are immutable snapshots.
 
-## Vendor-backed Food & Drinks and Groceries
+## Hybrid Checkout Architecture & Service Workflows
 
-1. Buyer creates a cart/request with server-resolved product, quantity, modifier and quote snapshots; no client total is trusted. Public MVP defaults to one vendor per cart/order.
-2. Vendor accepts, rejects, or proposes a versioned revision with confirmed availability/price/preparation or service window. A revision requires explicit buyer approval; chat text cannot change price.
-3. Server issues an expiring, itemized quote: provider items, delivery, platform/service fees, tax/other approved charges, and optional zero-default tip.
-4. Pickup path: buyer approves final quote, payment is captured/verified according to provider flow, then vendor is told to prepare. No delivery fee or runner.
-5. Delivery path: vendor confirmation and buyer approval occur first; payment is authorized if supported; dispatch requests a provisional eligible runner acceptance based on selected mode. The runner is not sent to travel yet.
-6. Once authorization and a valid provisional runner acceptance are verified, capture payment. Only after capture confirmation is assignment finalized and vendor preparation authorized. If capture fails, release provisional runner and keep vendor from preparing. If the PSP cannot support this sequencing under the marketplace contract, the alternate capture/refund policy must be approved before implementation.
-7. Near readiness, reconfirm runner availability; dispatch toward pickup at readiness/lead time, not order submission. If runner fails, rematch; if impossible, offer only a genuinely valid pickup or cancellation/refund option.
-8. Record pickup and delivery proof; completion creates runner earning and tip obligations. Reconcile vendor settlement and runner payout independently.
+QuickErrand operates a **Hybrid Checkout System** combining Glovo-style **Express Checkout** with **Manual Vendor Confirmation**. Checkout mode is evaluated dynamically on the server from structured vendor, catalog, and capacity eligibility criteria—never hardcoded by vendor category.
 
-Food uses required variants and add-ons. Groceries add unit/size/stock rules, optional substitutions, and structured Ask Store quotes. Stale quotes or inventory are revalidated at checkout. No substitution or changed total without buyer approval.
+```mermaid
+flowchart TD
+    Cart["Buyer Cart & Checkout"] --> Eval{"Evaluate Eligibility<br/>(determineCheckoutMode)"}
+    
+    Eval -->|"Food + AutoAccept + Open +<br/>Valid Pricing + Runner Supply"| ExpressPath["A. Express Checkout<br/>(One-Payment Flow)"]
+    Eval -->|"Grocery / Manual Kitchen /<br/>Price Revision / Constrained Supply"| ManualPath["B. Manual Confirmation<br/>(Request-First Flow)"]
+    
+    subgraph Express ["Express Checkout (Glovo-Style)"]
+        ExpressPath --> ServerQuoteExp["Server Locks Quote &<br/>Leases Inventory Hold"]
+        ServerQuoteExp --> PayOnce["Single Action: 'Pay ₦X'"]
+        PayOnce --> VerifyPayExp["Independent Backend<br/>Payment Verification"]
+        VerifyPayExp --> AutoAccept["Order Confirmed via Prior<br/>Vendor Authorization"]
+        AutoAccept --> PrepExp["Kitchen Notified &<br/>Begins Preparation"]
+        PrepExp --> DispatchGateExp{"Fulfillment Mode?"}
+        DispatchGateExp -->|"Delivery"| JITDispatchExp["Dispatch Runner<br/>Near Food Readiness"]
+        DispatchGateExp -->|"Pickup"| ReadyCounterExp["Ready for Collection<br/>(No Runner Dispatched)"]
+    end
+    
+    subgraph Manual ["Manual Confirmation (Standard)"]
+        ManualPath --> SubmitReq["Action: 'Submit Order Request'"]
+        SubmitReq --> AwaitVendor["Status: Awaiting Vendor Confirmation"]
+        AwaitVendor --> VendorReview["Vendor Checks Stock & Pricing"]
+        VendorReview --> RevisionCheck{"Price/Stock<br/>Change?"}
+        RevisionCheck -->|"Yes"| BuyerApproval["Buyer Explicitly Approves<br/>Proposed Revision"]
+        RevisionCheck -->|"No"| LockManual["Server Locks Final Payable Total"]
+        BuyerApproval --> LockManual
+        LockManual --> NotifyPay["Notify Buyer: Payment Required"]
+        NotifyPay --> PayManual["Buyer Pays Confirmed Total"]
+        PayManual --> VerifyPayMan["Independent Backend<br/>Payment Verification"]
+        VerifyPayMan --> PrepMan["Vendor Begins Packing / Prep"]
+        PrepMan --> DispatchGateMan{"Fulfillment Mode?"}
+        DispatchGateMan -->|"Delivery"| JITDispatchMan["Dispatch Runner Near Readiness"]
+        DispatchGateMan -->|"Pickup"| ReadyCounterMan["Ready for Collection<br/>(No Runner Dispatched)"]
+    end
+    
+    JITDispatchExp --> Fulfilled["Verified Handover & Completion"]
+    ReadyCounterExp --> Fulfilled
+    JITDispatchMan --> Fulfilled
+    ReadyCounterMan --> Fulfilled
+```
 
-## Standalone Send Package and Custom Errand
+---
 
-1. Collect service-specific details, supported locations, time window, package/task constraints, recipient, and terms. Run eligibility/prohibited-content checks before ordinary dispatch.
-2. Custom errands use defined categories and review for ambiguous/high-risk instructions. Purchases route through an approved provider quote; runners never prefinance.
-3. Server computes and snapshots fee, runner earnings quote, accepted rules, and cancellation policy. Buyer cannot set, bid, or negotiate the runner fee.
-4. Buyer authorizes payment (or other PSP-supported booking flow); dispatch offers only to eligible runners. After verified acceptance, capture and confirm assignment under the approved provider sequencing. For unsupported authorization, specify prepayment plus automatic refund/reconciliation before public release.
-5. Reveal precise pickup/dropoff/contact only when an eligible runner is assigned and the information is needed. Record pickup and completion proof (e.g. recipient PIN); handle unreachable recipient, failed pickup/delivery, wrong/prohibited contents, return/custody, and dispute under policy.
-6. Complete only after verified fulfillment or an audited support resolution. Then create earning/tip obligations and reconcile payment/payout.
+### 1. Food & Drinks — Express Checkout (Preferred Flow)
 
-## Gas Refill (specialist and compliance-gated)
+Express Checkout provides a seamless, one-action customer experience for qualifying campus kitchens:
 
-1. Service remains disabled until provider, station, transport, safety, insurance, campus, and applicable legal/regulatory gates have documented evidence and an accountable owner.
-2. Runner signup may ask whether the applicant is interested in applying for gas work. This is an interest flag only; it does not grant eligibility. Standard runner approval does not imply gas qualification.
-3. Buyer selects an approved station/provider, supplies cylinder capacity/type, number of cylinders, requested kilograms per cylinder, collection/return place and window. Provider checks station/route availability, cylinder compatibility/condition, safe quantity, and fulfillment method.
-4. Quote distinguishes refill amount, specialist round-trip transport, fees, applicable charges, currency, and expiry. Provider confirms the quote and a specifically gas-eligible transport person/vehicle or station-run delivery.
+1. **Cart & Options:** Buyer browses an approved kitchen, selects dishes, required variants, and optional add-ons. Cart is single-vendor.
+2. **Checkout Parameters:** Buyer chooses **Pickup** or **Delivery**, delivery location (with landmark notes), scheduling window (ASAP or named window), and optional runner tip.
+3. **Backend Eligibility Validation:** The server evaluates eligibility in real-time:
+   - Vendor kind is `food`.
+   - `vendor.auto_accept_orders = TRUE`.
+   - `vendor.status = 'OPEN'`.
+   - All cart items have fixed, valid prices (`unit_price_kobo > 0`) and `available = TRUE`.
+   - If delivery is selected, active campus runner capacity is available.
+4. **Server Price Locking & Inventory Reservation:**
+   - Server calculates the authoritative total: item subtotal, platform service fee, delivery fee (if applicable), and tip.
+   - Server locks the quote snapshot with an expiration timestamp (`expires_at = NOW() + 15 minutes`).
+   - Server reserves inventory via an atomic lease (`reserved_until`). Simultaneous orders cannot oversell limited meals.
+5. **Single Payment Action:** Checkout displays one primary button: **Pay ₦X**.
+6. **Payment Processing:** Buyer completes transaction through the approved gateway (or development simulation).
+7. **Independent Server Verification:** The backend verifies payment directly with the provider (reference, integer kobo amount, currency `NGN`, success evidence). Client redirects or client-supplied success responses are untrusted.
+8. **Automatic Acceptance:** The order is marked `CONFIRMED` under the kitchen's preconfigured authorization. **The buyer is never prompted to re-approve an unchanged price.**
+9. **Kitchen Preparation:** Kitchen receives the confirmed, paid order and immediately starts preparation.
+10. **Just-In-Time Runner Dispatch (Delivery Only):** For delivery orders, QuickErrand matches an eligible runner **near food readiness** (`ready_at - estimated_transit_time`), eliminating runner wait time at the kitchen.
+11. **Tracking & Completion:** Buyer tracks real-time progress (`Preparing` → `Runner Assigned` → `In Transit` → `Delivered`). Delivery requires valid handover PIN.
+
+*Express Fallback Rule:* If any eligibility check fails (kitchen busy/closed, item unpriced, or delivery capacity exhausted), the system routes the order to the **Manual Confirmation** workflow without taking payment.
+
+---
+
+### 2. Food & Drinks — Manual Confirmation
+
+Used when a kitchen does not enable automatic acceptance or when special meal requests require verification:
+
+1. **Submission:** Buyer reviews estimated total and clicks **Submit Order Request**. Order status: `AWAITING_VENDOR_CONFIRMATION`.
+2. **Kitchen Review & Response Window:** The kitchen has a configurable response window (e.g., 10 minutes). The kitchen can:
+   - *Accept as-is:* Commits preparation time. Order status moves to `PAYMENT_REQUIRED`.
+   - *Propose price/item revision:* E.g. add-on cost adjustment or substitute protein. Status moves to `PRICE_REVISION_REQUESTED`.
+   - *Reject:* Order cancelled; reason recorded; buyer notified.
+3. **Explicit Buyer Approval:** If a price revision was proposed, the buyer must explicitly approve the revised total via `POST /api/v1/orders/:id/confirm-price`. Chat messages cannot modify order pricing.
+4. **Payment Window:** Once accepted/approved, the payable amount is locked and the buyer is notified immediately. A payment timer is started (e.g., 15 minutes). If payment is not completed before expiry, the reservation is released and the order is marked `EXPIRED`.
+5. **Payment Verification & Preparation:** Upon independent verification, order moves to `PREPARING`.
+6. **Dispatch & Fulfillment:** Delivery orders dispatch runners near readiness. Pickup orders notify the buyer when ready.
+
+---
+
+### 3. Groceries & Shops — Confirmation-First Checkout
+
+Groceries and provisions operate on a **confirmation-first workflow by default** due to dynamic shelf stock, brand substitutions, and variable packaging:
+
+1. **Order Request:** Buyer selects items and submits request. No payment is collected upfront.
+2. **Store Inventory & Stock Check:** Store staff inspects shelves, verifies availability, and confirms or proposes substitutions.
+3. **Structured Quotes for Unlisted Items:** For custom requests or unlisted goods, the store uses the **Ask Store** structured quote mechanism (with item name, quantity, unit price in kobo, and expiry).
+4. **Buyer Consent:** Buyer reviews and approves substitutions and any price adjustments.
+5. **Locked Payment:** Backend locks the final payable amount, issues payment intent, and collects payment.
+6. **Packing & Fulfillment:** Store packs the verified items. Dispatch routes runner for delivery or notifies buyer for in-store pickup counter collection.
+7. *Future Evolution:* Verified high-volume stores with synchronized real-time barcode inventory may apply for Express Checkout under the same criteria as kitchens.
+
+---
+
+### 4. Standalone Send Package & Custom Errand
+
+Task-based services are fundamentally distinct from vendor commerce and follow independent lifecycles:
+
+1. **Task Scope & Eligibility:**
+   - *Send Package:* Validates pickup/drop-off campus locations, package weight/size category, declared contents, and prohibited item declarations.
+   - *Custom Errand:* Validates task instructions against permissible campus categories. Vague or high-risk requests trigger admin review.
+2. **Deterministic Fee Calculation:** Backend calculates server-controlled delivery fee, urgency surcharge, and platform fee. **Buyers cannot bid or negotiate fees.**
+3. **Runner Matching & Acceptance:** Dispatch matches eligible runners (automatic, preferred, or open request). The assigned runner must review and accept task terms before paid execution.
+4. **Confirmed-Stage Payment:** Payment is collected only after the task parameters and runner assignment are established.
+5. **No Blind Purchases:** Runners never pay out of pocket for errand purchases. Any required item purchases must use an approved vendor quote with prior buyer payment.
+6. **Secure Completion:** Handover requires recipient PIN verification or verified photo handover proof.
+
+---
+
+### 5. Cooking Gas & Pharmacy Regulatory Gates
+
+- **Cooking Gas Refill:** Remains strictly gated. Runner signup interest is not qualification. Transport requires verified certification, container safety inspection, and audited station weigh-in records. Ordering remains disabled until operational compliance gates are signed off.
+- **Pharmacy & Wellness:** Regulated medications remain disabled. Only approved over-the-counter (OTC) personal care and first aid items are orderable from verified campus pharmacies.
+
+---
+
+### 6. Strict Pickup Isolation Rule
+
+**Pickup orders must NEVER trigger runner dispatch.**
+- When `fulfillment_type = 'PICKUP'`:
+  - Delivery fees and runner tips are strictly 0.
+  - No `fulfillment_jobs` dispatch record is created.
+  - Order lifecycle progresses: `Payment Confirmed` → `Preparing / Packing` → `Ready for Collection` → `Collected`.
+  - Vendor staff records buyer handover directly in the vendor portal.
+
+---
+
+### 7. Financial Allocation & Double-Entry Ledger Mapping
+
+Every successful payment initiates an atomic, balanced double-entry journal entry with distinct economic allocations:
+
+$$\text{Buyer Paid Total} = \text{Vendor Subtotal} + \text{Platform Service Fee} + \text{Delivery Fee} + \text{Runner Tip}$$
+
+1. **Vendor Proceeds:** Product sales minus platform commission (`subtotal_kobo - vendor_commission_kobo`). Held in Vendor Payable liability account until scheduled settlement.
+2. **Runner Earnings:** Base delivery fee + distance/weight bonus. Held in Runner Payable liability account until requested cash-out.
+3. **Runner Tip:** 100% of the buyer-allocated tip is credited directly to the runner's earnings obligation.
+4. **Platform Revenue:** Platform service fees + vendor commissions minus payment processing overhead.
+5. **Runner Withdrawal Fee:** Admin-configured cash-out fee is deducted from the runner's payout request at withdrawal time, not from gross delivery earnings.
+6. **Decoupled Payouts:** Vendor split settlements and runner bank payouts are independent processes. System obligations represent internal liabilities and do not constitute external bank settlement until confirmed by bank rails.
 5. Buyer approves the final quote and payment arrangement. If price depends on measured refill, use a provider-confirmed quote/max authorization with an explicit capture/refund rule; do not silently capture more than approved.
 6. Track chain of custody: cylinder ID/description and condition, collection proof, station handoff, station inspection and rejection reason if any, actual fill weight and receipt, return handover, and buyer receipt confirmation.
 7. Gas delivery assignment is filtered by separately approved gas eligibility; never broadcast to the ordinary runner pool. If no approved transport is available, do not proceed. Stop-work/escalation is required for leaks, unsafe cylinders, mismatches, incident, or unauthorized route.

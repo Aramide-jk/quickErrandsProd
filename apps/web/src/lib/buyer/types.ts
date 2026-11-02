@@ -1,6 +1,8 @@
 export type BuyerService =
   "food" | "grocery" | "package" | "errand" | "gas" | "pharmacy";
 
+export type CheckoutMode = "express" | "manual";
+
 export type OrderStatus = "active" | "scheduled" | "completed" | "cancelled";
 
 export type OrderLifecycleStage =
@@ -71,6 +73,7 @@ export interface DemoOrder {
   stage: string;
   nextStep: string;
   totalMinor: number;
+  checkoutMode?: CheckoutMode;
   scheduledWindow?: string;
   refundStatus?: "processing" | "completed" | "failed";
   lifecycleStage?: OrderLifecycleStage;
@@ -321,6 +324,9 @@ export interface CreateOrderInput {
   urgencyFeeMinor?: number;
   tipMinor?: number;
   vendorConversationId?: string;
+  checkoutMode?: CheckoutMode;
+  lifecycleStage?: OrderLifecycleStage;
+  paymentStatus?: "not_required" | "required" | "confirmed" | "failed";
 }
 
 export type BuyerDemoAction =

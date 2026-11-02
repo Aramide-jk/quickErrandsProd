@@ -48,6 +48,7 @@ import { routes } from "@/lib/routes";
 import type {
   VendorCategory,
   VendorOrder,
+  VendorOrderStatus,
   VendorProduct,
   VendorProductStatus,
 } from "@/features/vendor/vendor-types";
@@ -567,9 +568,16 @@ export function VendorOrdersTab() {
                       : "ASAP"}
                   </p>
                 </div>
-                <StatusPill tone={orderTone(order.status)}>
-                  {order.status}
-                </StatusPill>
+                <div className="flex flex-wrap items-center gap-2">
+                  <StatusPill tone={orderTone(order.status)}>
+                    {order.status}
+                  </StatusPill>
+                  {order.checkoutMode === "express" && (
+                    <span className="inline-flex items-center rounded-full bg-surface-brand-soft px-2.5 py-0.5 text-xs font-medium text-action">
+                      Express order
+                    </span>
+                  )}
+                </div>
               </div>
               <div className="mt-3 grid gap-2 border-y border-border py-3 text-xs text-text-muted sm:grid-cols-3">
                 <span>{order.detail}</span>
@@ -731,6 +739,46 @@ function fulfilmentWaitingCopy(order: VendorOrder) {
     : "Payment is confirmed. QuickErrand is coordinating eligible fulfilment before preparation begins.";
 }
 
+function getVendorMilestoneIndex(
+  milestones: string[],
+  status: VendorOrderStatus,
+  isExpress: boolean,
+): number {
+  if (status === "Completed") return milestones.length - 1;
+  if (status === "Rejected" || status === "Cancelled" || status === "Expired") return 0;
+
+  if (status === "Preparing") {
+    const idx = milestones.findIndex((m) => m === "Preparation");
+    if (idx !== -1) return idx;
+  }
+  if (status === "Packing") {
+    const idx = milestones.findIndex((m) => m === "Packing");
+    if (idx !== -1) return idx;
+  }
+  if (status === "Refill in progress") {
+    const idx = milestones.findIndex((m) => m === "Refill");
+    if (idx !== -1) return idx;
+  }
+  if (status === "Ready for pickup" || status === "Ready for return") {
+    const idx = milestones.findIndex((m) => m === "Ready" || m === "Ready for return");
+    if (idx !== -1) return idx;
+  }
+  if (status === "In fulfilment") {
+    const idx = milestones.findIndex(
+      (m) => m.includes("delivery") || m.includes("Collection") || m.includes("Handover"),
+    );
+    if (idx !== -1) return idx;
+  }
+  if (status === "Awaiting buyer payment") {
+    const idx = milestones.findIndex((m) => m === "Buyer payment");
+    if (idx !== -1) return idx;
+  }
+  if (status === "Awaiting response" || status === "Price revision requested") {
+    return isExpress ? 0 : 1;
+  }
+  return 0;
+}
+
 function OrderDetailDialog({
   order,
   businessType,
@@ -740,6 +788,9 @@ function OrderDetailDialog({
   businessType: string;
   close: () => void;
 }) {
+  const isExpress = order.checkoutMode === "express";
+  const isPickup = order.fulfillment === "Pickup";
+
   const milestones =
     businessType === "gas"
       ? [
@@ -758,31 +809,27 @@ function OrderDetailDialog({
             "Buyer payment",
             "Packing",
             "Ready",
-            "Collection / delivery",
+            isPickup ? "Collection" : "Collection / delivery",
             "Completed",
           ]
-        : [
-            "Request received",
-            "Vendor confirmation",
-            "Buyer payment",
-            "Preparation",
-            "Ready",
-            "Collection / delivery",
-            "Completed",
-          ];
-  const current =
-    order.status === "Completed"
-      ? milestones.length - 1
-      : order.status === "Rejected" || order.status === "Cancelled"
-        ? 0
-        : Math.max(
-            0,
-            milestones.findIndex((item) =>
-              item
-                .toLowerCase()
-                .includes(order.status.split(" ")[0].toLowerCase()),
-            ),
-          );
+        : isExpress
+          ? [
+              "Payment confirmed",
+              "Preparation",
+              "Ready",
+              isPickup ? "Collection" : "Handover / delivery",
+              "Completed",
+            ]
+          : [
+              "Request received",
+              "Vendor confirmation",
+              "Buyer payment",
+              "Preparation",
+              "Ready",
+              isPickup ? "Collection" : "Collection / delivery",
+              "Completed",
+            ];
+  const current = getVendorMilestoneIndex(milestones, order.status, isExpress);
   return (
     <VendorDialog title={`Order ${order.id}`} close={close}>
       <div className="grid gap-5 text-sm">
@@ -792,9 +839,17 @@ function OrderDetailDialog({
             <p className="mt-1 text-xs text-text-muted">
               {order.service} · {order.buyerName} ·{" "}
               {order.timing === "Scheduled" ? order.scheduledWindow : "ASAP"}
+              {isExpress ? " · Express order" : ""}
             </p>
           </div>
-          <StatusPill tone={orderTone(order.status)}>{order.status}</StatusPill>
+          <div className="flex flex-wrap items-center gap-2">
+            <StatusPill tone={orderTone(order.status)}>{order.status}</StatusPill>
+            {isExpress && (
+              <span className="inline-flex items-center rounded-full bg-surface-brand-soft px-2.5 py-0.5 text-xs font-medium text-action">
+                Express order
+              </span>
+            )}
+          </div>
         </div>
         <section>
           <h3 className="text-sm font-medium">Order summary</h3>

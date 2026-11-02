@@ -43,6 +43,7 @@ import { formatNaira } from "@/lib/buyer/format";
 import type { SavedPlace } from "@/lib/buyer/types";
 import { routes } from "@/lib/routes";
 import { findVendor } from "./catalog";
+import { determineCheckoutMode } from "./checkout-eligibility";
 
 type Fulfillment = "delivery" | "pickup";
 type Assignment = "automatic" | "chosen";
@@ -144,6 +145,16 @@ export function CheckoutScreen() {
     runnerCapacity &&
     (!isPharmacy || (pharmacyItemsDeliveryEligible && pharmacyRunnerEligible));
   const isDelivery = fulfillment === "delivery";
+  const checkoutEligibility = useMemo(() => {
+    return determineCheckoutMode({
+      vendor,
+      items: state.cart,
+      fulfillment,
+      runnerCapacity,
+      isPharmacy,
+    });
+  }, [vendor, state.cart, fulfillment, runnerCapacity, isPharmacy]);
+  const isExpress = checkoutEligibility.isExpress;
   const selectedPlaceId = state.profile.places.some(
     (place) => place.id === selectedPlaceOverride,
   )
@@ -310,6 +321,7 @@ export function CheckoutScreen() {
     const selectedPlace = state.profile.places.find(
       (place) => place.id === selectedPlaceId,
     );
+    const checkoutMode = checkoutEligibility.mode;
     const id = createOrder(
       {
         service: isPharmacy
@@ -321,7 +333,10 @@ export function CheckoutScreen() {
         vendor: state.cart[0].vendorName,
         totalMinor: total,
         scheduledWindow,
-        recordPaymentActivity: false,
+        checkoutMode,
+        recordPaymentActivity: isExpress,
+        lifecycleStage: isExpress ? "payment_confirmed" : "request_submitted",
+        paymentStatus: isExpress ? "confirmed" : "not_required",
         fulfillment,
         items: state.cart.map((item) => ({
           id: item.id,
@@ -859,7 +874,7 @@ export function CheckoutScreen() {
                   {vendor.description}
                 </p>
                 <span className="mt-1 inline-flex rounded-full bg-success-soft px-2 py-0.5 text-[11px] font-medium text-success">
-                  {vendor.status}
+                  {isExpress ? "Express checkout" : vendor.status}
                 </span>
               </div>
             </div>
@@ -903,7 +918,7 @@ export function CheckoutScreen() {
             )}
             {isDelivery && <SummaryLine label="Runner tip" value={tipMinor} />}
             <div className="flex items-center justify-between border-t border-border pt-3 text-base font-semibold">
-              <dt>Estimated total</dt>
+              <dt>{isExpress ? "Total" : "Estimated total"}</dt>
               <dd className="text-action">{formatNaira(total)}</dd>
             </div>
           </dl>
@@ -929,28 +944,52 @@ export function CheckoutScreen() {
             <h3 className="flex items-center gap-2 text-sm font-semibold">
               <CreditCard className="size-4 text-action" /> Payment workflow
             </h3>
-            <ol className="mt-3 space-y-2">
-              <WorkflowStep number="1" title="Submit order request">
-                No money is collected at this stage.
-              </WorkflowStep>
-              <WorkflowStep number="2" title="Vendor confirms or revises">
-                You approve any change to availability or final price.
-              </WorkflowStep>
-              <WorkflowStep number="3" title="Complete payment">
-                Payment becomes available only after confirmation.
-              </WorkflowStep>
-            </ol>
+            {isExpress ? (
+              <ol className="mt-3 space-y-2">
+                <WorkflowStep number="1" title={`Pay ${formatNaira(total)} securely`}>
+                  Payment is verified online before the kitchen begins cooking.
+                </WorkflowStep>
+                <WorkflowStep number="2" title="Kitchen auto-accepts & prepares">
+                  Order confirmed immediately with no waiting screens.
+                </WorkflowStep>
+                <WorkflowStep number="3" title={isDelivery ? "Fast runner delivery" : "Self-collection"}>
+                  {isDelivery
+                    ? "QuickErrand assigns an eligible runner near pickup readiness."
+                    : "Collect your order from the kitchen once ready."}
+                </WorkflowStep>
+              </ol>
+            ) : (
+              <ol className="mt-3 space-y-2">
+                <WorkflowStep number="1" title="Submit order request">
+                  No money is collected at this stage.
+                </WorkflowStep>
+                <WorkflowStep number="2" title="Vendor confirms or revises">
+                  You approve any change to availability or final price.
+                </WorkflowStep>
+                <WorkflowStep number="3" title="Complete payment">
+                  Payment becomes available only after confirmation.
+                </WorkflowStep>
+              </ol>
+            )}
           </div>
           <Button
             type="submit"
             className="mt-5 w-full"
             disabled={submitting || (isDelivery && !deliveryAvailable)}
           >
-            {submitting ? "Submitting request…" : "Submit order request"}
+            {submitting
+              ? isExpress
+                ? "Verifying payment…"
+                : "Submitting request…"
+              : isExpress
+                ? `Pay ${formatNaira(total)}`
+                : "Submit order request"}
           </Button>
           <p className="mt-3 flex items-start gap-2 text-xs leading-5 text-text-muted">
             <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
-            You will review the confirmed total before any demo payment step.
+            {isExpress
+              ? `Auto-accepted by ${vendor?.name}. Full refund if unfulfilled.`
+              : "You will review the confirmed total before any demo payment step."}
           </p>
         </aside>
       </form>

@@ -159,6 +159,7 @@ export interface VendorOrder {
     | "runner_unavailable"
     | "stock_unavailable"
     | "refund_pending";
+  checkoutMode?: "express" | "manual";
 }
 
 export interface VendorQuote {

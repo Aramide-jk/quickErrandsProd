@@ -1,15 +1,16 @@
-# Proposed Logical Database Design
+# Physical PostgreSQL 16 + PostGIS 3 Database Design
 
-**Status:** Architecture proposal, not a finalized schema. This document describes logical entities and integrity requirements; it is not SQL, a migration plan, or evidence of a running database. Provider contracts, legal review, task policy, retention, and launch gates remain authoritative where they are unresolved in the product and workflow documents.
+**Status:** Approved physical database architecture. This document defines the authoritative schema specifications, relational constraints, PostGIS spatial data types, indexes, audit logging, and payment-deferred transaction models for the QuickErrand backend.
 
 ## Design principles
 
-- PostgreSQL is the transactional source of truth; use PostGIS for campus-zone and proximity queries. Keep one database initially, while assigning domain write ownership to modules.
-- Persist separate, versioned lifecycles for commercial requests, provider fulfillment, dispatch, payment, and accounting. A customer-facing status is a derived projection, not a second source of truth.
-- Use immutable snapshots for accepted catalog lines, inquiry quotes, fee quotes, accepted terms, task details, and policy versions. Corrections create revisions or compensating records; they do not rewrite accepted history.
-- Represent money as integer minor units plus an explicit ISO currency. Record timestamps as UTC instants; scheduled windows also retain their named IANA time zone (initial campus rendering: `Africa/Lagos`).
-- Enforce invariants with `NOT NULL`, `CHECK`, foreign keys, uniqueness, exclusion/partial uniqueness where suitable, and carefully scoped database procedures/triggers for cross-row invariants. Application validation improves errors but is not the integrity boundary.
-- External PSP/bank actions are not part of a PostgreSQL transaction. Persist an intent and outbox message atomically, call providers idempotently, verify callbacks or query results, and reconcile ambiguous outcomes.
+- PostgreSQL 16 is the authoritative transactional source of truth; PostGIS 3 is enabled for campus polygon zones, landmark containment, and runner spatial proximity.
+- High-assurance relational integrity: Every primary key uses UUIDv7 (time-ordered) or UUIDv4. All relationships use explicit foreign keys with deliberate deletion behavior (`ON DELETE RESTRICT` or `CASCADE` where safe; never cascade-delete accepted orders, dispatch history, or financial records).
+- Money is strictly stored as integer minor units (`amount_kobo` as `BIGINT` or `INTEGER`) with explicit ISO currency (`NGN`). Floating-point arithmetic is strictly forbidden.
+- PostGIS spatial coordinates use WGS84 (`SRID 4326`). Spatial operations use `geometry(Point, 4326)` and `geometry(Polygon, 4326)`.
+- Timestamps are stored as UTC instants (`TIMESTAMPTZ`). Scheduled delivery windows retain the named `Africa/Lagos` timezone representation.
+- Concurrency and single-winner assignment are enforced at the database layer via partial unique indexes and row-level locks (`SELECT ... FOR UPDATE`), not just in application memory.
+- Payment tables (`payment_intents`, `payments`, `pricing_snapshots`) are fully defined in the schema to ensure payment-readiness, while live PSP execution is deferred in favor of a test-simulation provider.
 
 ## Logical entity map
 
@@ -66,6 +67,368 @@ These are proposed non-negotiable invariants, even though the final physical sch
 11. Soft-delete or redact personal data only under a documented retention policy; never cascade-remove the financial evidence needed for reconciliation, disputes, and legal retention.
 
 Some cross-row invariants (balanced journal totals, exact-one typed detail, and state transition legality) are not expressible as simple row `CHECK`s. Put them at a database-owned posting/finalization boundary with deferred constraint triggers or equivalent transactional database enforcement; clearly document any invariant that PostgreSQL cannot enforce declaratively. Do not imply a foreign key or application transaction alone proves it.
+
+---
+
+## Physical PostgreSQL 16 + PostGIS 3 Schema Specifications
+
+Below are the approved physical table definitions and constraints to be instantiated via TypeORM / Kysely migrations in `apps/api/src/database/migrations/`.
+
+### 1. Identity & Role-Based Access Control (RBAC)
+
+```sql
+-- Accounts (stable identity across Buyer, Vendor, Runner, Admin roles)
+CREATE TABLE accounts (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email VARCHAR(255) UNIQUE NOT NULL,
+    phone VARCHAR(32) UNIQUE NOT NULL,
+    password_hash VARCHAR(255) NOT NULL,
+    full_name VARCHAR(255) NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    is_phone_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    is_email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Account Roles (Multi-role support per user)
+CREATE TYPE account_role_enum AS ENUM ('BUYER', 'RUNNER', 'VENDOR_OWNER', 'VENDOR_STAFF', 'SUPER_ADMIN');
+
+CREATE TABLE account_roles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    role account_role_enum NOT NULL,
+    granted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    granted_by UUID REFERENCES accounts(id),
+    CONSTRAINT uq_account_role UNIQUE (account_id, role)
+);
+CREATE INDEX idx_account_roles_account ON account_roles(account_id);
+```
+
+### 2. Campus & Geofencing (PostGIS Spatial Engine)
+
+```sql
+-- Campuses (e.g., ABU Samaru, ABU Kongo)
+CREATE TABLE campuses (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name VARCHAR(128) NOT NULL,
+    code VARCHAR(32) UNIQUE NOT NULL, -- e.g., 'ABU_SAMARU', 'ABU_KONGO'
+    boundary GEOMETRY(Polygon, 4326) NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_campuses_boundary ON campuses USING GIST (boundary);
+
+-- Campus Service Zones (Sub-zones for food, delivery corridors, restricted areas)
+CREATE TABLE service_zones (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    campus_id UUID NOT NULL REFERENCES campuses(id) ON DELETE RESTRICT,
+    name VARCHAR(128) NOT NULL,
+    service_type VARCHAR(64) NOT NULL,
+    boundary GEOMETRY(Polygon, 4326) NOT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_service_zones_boundary ON service_zones USING GIST (boundary);
+
+-- Saved User Locations & Hostels
+CREATE TABLE saved_locations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    label VARCHAR(64) NOT NULL, -- e.g., 'Room 12, Danfodio Hall'
+    campus_id UUID NOT NULL REFERENCES campuses(id) ON DELETE RESTRICT,
+    address_text TEXT NOT NULL,
+    location GEOMETRY(Point, 4326) NOT NULL,
+    access_notes TEXT,
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_saved_locations_point ON saved_locations USING GIST (location);
+CREATE INDEX idx_saved_locations_account ON saved_locations(account_id);
+```
+
+### 3. Vendors, Catalogs & Operating Hours
+
+```sql
+-- Vendors / Stores
+CREATE TABLE vendors (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id UUID NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+    campus_id UUID NOT NULL REFERENCES campuses(id) ON DELETE RESTRICT,
+    name VARCHAR(255) NOT NULL,
+    slug VARCHAR(255) UNIQUE NOT NULL,
+    category VARCHAR(64) NOT NULL, -- 'FOOD_AND_DRINKS', 'GROCERIES_AND_SHOPS'
+    description TEXT,
+    logo_url TEXT,
+    banner_url TEXT,
+    location GEOMETRY(Point, 4326) NOT NULL,
+    address_text TEXT NOT NULL,
+    phone VARCHAR(32) NOT NULL,
+    is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    is_open BOOLEAN NOT NULL DEFAULT TRUE,
+    auto_accept_orders BOOLEAN NOT NULL DEFAULT FALSE, -- Pre-authorizes Express Checkout for qualifying food orders
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_vendors_location ON vendors USING GIST (location);
+CREATE INDEX idx_vendors_campus_category ON vendors(campus_id, category);
+
+-- Vendor Store Hours
+CREATE TABLE vendor_hours (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    vendor_id UUID NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+    day_of_week INT NOT NULL CHECK (day_of_week BETWEEN 0 AND 6),
+    open_time TIME NOT NULL,
+    close_time TIME NOT NULL,
+    is_closed BOOLEAN NOT NULL DEFAULT FALSE,
+    CONSTRAINT uq_vendor_day UNIQUE (vendor_id, day_of_week)
+);
+
+-- Catalog Items
+CREATE TABLE catalog_items (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    vendor_id UUID NOT NULL REFERENCES vendors(id) ON DELETE CASCADE,
+    name VARCHAR(255) NOT NULL,
+    description TEXT,
+    price_kobo BIGINT NOT NULL CHECK (price_kobo >= 0),
+    is_available BOOLEAN NOT NULL DEFAULT TRUE,
+    stock INT DEFAULT NULL CHECK (stock IS NULL OR stock >= 0), -- NULL = unlimited/made-to-order
+    reserved_stock INT NOT NULL DEFAULT 0 CHECK (reserved_stock >= 0), -- Temporary lease during checkout payment window
+    image_url TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_catalog_items_vendor ON catalog_items(vendor_id, is_available);
+
+-- Catalog Item Option Groups & Add-ons
+CREATE TABLE catalog_option_groups (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    catalog_item_id UUID NOT NULL REFERENCES catalog_items(id) ON DELETE CASCADE,
+    name VARCHAR(128) NOT NULL, -- e.g. 'Choose Protein'
+    min_selectable INT NOT NULL DEFAULT 0,
+    max_selectable INT NOT NULL DEFAULT 1
+);
+
+CREATE TABLE catalog_options (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    group_id UUID NOT NULL REFERENCES catalog_option_groups(id) ON DELETE CASCADE,
+    name VARCHAR(128) NOT NULL, -- e.g. 'Fried Chicken'
+    price_delta_kobo BIGINT NOT NULL DEFAULT 0 CHECK (price_delta_kobo >= 0),
+    is_available BOOLEAN NOT NULL DEFAULT TRUE
+);
+```
+
+### 4. Runner Onboarding, Presence & Safety Gating
+
+```sql
+-- Runner Profiles (with strict Cooking Gas safety capability)
+CREATE TABLE runner_profiles (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    account_id UUID UNIQUE NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+    campus_id UUID NOT NULL REFERENCES campuses(id) ON DELETE RESTRICT,
+    vehicle_type VARCHAR(32) NOT NULL, -- 'WALK', 'BICYCLE', 'MOTORCYCLE'
+    is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+    is_gas_eligible BOOLEAN NOT NULL DEFAULT FALSE, -- GATED CAPABILITY (Never auto-granted)
+    gas_eligibility_approved_by UUID REFERENCES accounts(id),
+    gas_eligibility_approved_at TIMESTAMPTZ,
+    student_id_url TEXT NOT NULL, -- Private Cloudflare R2 bucket reference
+    national_id_url TEXT,         -- Private Cloudflare R2 bucket reference
+    status VARCHAR(32) NOT NULL DEFAULT 'PENDING_REVIEW',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Live Runner Presence (Updated frequently during active shifts)
+CREATE TABLE runner_presence (
+    runner_id UUID PRIMARY KEY REFERENCES runner_profiles(id) ON DELETE CASCADE,
+    location GEOMETRY(Point, 4326) NOT NULL,
+    accuracy_meters NUMERIC(6, 2),
+    is_online BOOLEAN NOT NULL DEFAULT FALSE,
+    current_job_id UUID,
+    last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_runner_presence_point ON runner_presence USING GIST (location) WHERE is_online = TRUE;
+```
+
+### 5. Orders, Snapshots & Service Details
+
+```sql
+-- Commercial Orders (Multi-Service Support & Hybrid Checkout)
+CREATE TYPE order_status_enum AS ENUM (
+    'DRAFT', 'SUBMITTED', 'AWAITING_VENDOR_CONFIRMATION', 'PRICE_REVISION_REQUESTED',
+    'PAYMENT_REQUIRED', 'PAYMENT_CONFIRMED', 'CONFIRMED',
+    'PREPARING', 'PACKING', 'READY_FOR_PICKUP', 'RUNNER_ASSIGNED', 'IN_TRANSIT',
+    'DELIVERED', 'CANCELLED', 'REJECTED', 'EXPIRED'
+);
+
+CREATE TABLE orders (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_number VARCHAR(32) UNIQUE NOT NULL,
+    buyer_id UUID NOT NULL REFERENCES accounts(id) ON DELETE RESTRICT,
+    vendor_id UUID REFERENCES vendors(id) ON DELETE RESTRICT, -- Nullable for Task-based services
+    service_type VARCHAR(64) NOT NULL, -- 'FOOD_AND_DRINKS', 'GROCERIES', 'SEND_PACKAGE', 'CUSTOM_ERRAND', 'GAS_REFILL'
+    checkout_mode VARCHAR(16) NOT NULL DEFAULT 'MANUAL' CHECK (checkout_mode IN ('EXPRESS', 'MANUAL')),
+    status order_status_enum NOT NULL DEFAULT 'SUBMITTED',
+    fulfillment_mode VARCHAR(32) NOT NULL DEFAULT 'DELIVERY', -- 'DELIVERY', 'PICKUP'
+    campus_id UUID NOT NULL REFERENCES campuses(id) ON DELETE RESTRICT,
+    pickup_address_text TEXT NOT NULL,
+    dropoff_address_text TEXT NOT NULL,
+    pickup_location GEOMETRY(Point, 4326) NOT NULL,
+    dropoff_location GEOMETRY(Point, 4326) NOT NULL,
+    scheduled_window_start TIMESTAMPTZ,
+    scheduled_window_end TIMESTAMPTZ,
+    -- Financial integer minor units
+    subtotal_kobo BIGINT NOT NULL CHECK (subtotal_kobo >= 0),
+    delivery_fee_kobo BIGINT NOT NULL CHECK (delivery_fee_kobo >= 0),
+    service_fee_kobo BIGINT NOT NULL CHECK (service_fee_kobo >= 0),
+    packaging_fee_kobo BIGINT NOT NULL DEFAULT 0 CHECK (packaging_fee_kobo >= 0),
+    tip_kobo BIGINT NOT NULL DEFAULT 0 CHECK (tip_kobo >= 0),
+    total_kobo BIGINT NOT NULL CHECK (total_kobo >= 0),
+    currency VARCHAR(3) NOT NULL DEFAULT 'NGN',
+    cancel_reason TEXT,
+    version INT NOT NULL DEFAULT 1,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- Enforce: Pickup orders cannot have delivery fee
+    CONSTRAINT chk_pickup_no_delivery_fee CHECK (
+        fulfillment_mode != 'PICKUP' OR delivery_fee_kobo = 0
+    )
+);
+CREATE INDEX idx_orders_buyer ON orders(buyer_id, created_at DESC);
+CREATE INDEX idx_orders_vendor ON orders(vendor_id, status) WHERE vendor_id IS NOT NULL;
+CREATE INDEX idx_orders_campus_status ON orders(campus_id, status);
+
+-- Leased Inventory Reservations (Anti-Oversell Concurrency Guard)
+CREATE TABLE inventory_reservations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    catalog_item_id UUID NOT NULL REFERENCES catalog_items(id) ON DELETE RESTRICT,
+    quantity INT NOT NULL CHECK (quantity > 0),
+    reserved_until TIMESTAMPTZ NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'CONFIRMED', 'RELEASED')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_inventory_reservations_sweep ON inventory_reservations(reserved_until) WHERE status = 'ACTIVE';
+
+-- Immutable Accepted Order Line Snapshots
+CREATE TABLE order_line_snapshots (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    catalog_item_id UUID,
+    name VARCHAR(255) NOT NULL,
+    unit_price_kobo BIGINT NOT NULL,
+    quantity INT NOT NULL CHECK (quantity > 0),
+    total_price_kobo BIGINT NOT NULL,
+    options_snapshot JSONB NOT NULL DEFAULT '[]'
+);
+CREATE INDEX idx_order_lines_order ON order_line_snapshots(order_id);
+
+-- Typed Order Service Details (1:1 with Orders)
+CREATE TABLE order_service_details (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID UNIQUE NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    service_type VARCHAR(64) NOT NULL,
+    details JSONB NOT NULL -- Package dimensions/recipient, errand steps, gas cylinder specs
+);
+```
+
+### 6. Dispatch, Atomic Single Winner & Real-Time Tracking
+
+```sql
+-- Fulfillment Jobs
+CREATE TABLE fulfillment_jobs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID UNIQUE NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+    status VARCHAR(32) NOT NULL DEFAULT 'DISPATCH_PENDING',
+    requires_gas_capability BOOLEAN NOT NULL DEFAULT FALSE,
+    pickup_pin_hash VARCHAR(255),
+    delivery_pin_hash VARCHAR(255),
+    version INT NOT NULL DEFAULT 1,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Dispatch Offers (Sent to nearby eligible runners)
+CREATE TABLE dispatch_offers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    job_id UUID NOT NULL REFERENCES fulfillment_jobs(id) ON DELETE CASCADE,
+    runner_id UUID NOT NULL REFERENCES runner_profiles(id) ON DELETE CASCADE,
+    status VARCHAR(32) NOT NULL DEFAULT 'OFFERED', -- 'OFFERED', 'EXPIRED', 'DECLINED', 'ACCEPTED'
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_dispatch_offers_runner ON dispatch_offers(runner_id, status);
+
+-- Runner Assignment (Enforces ATOMIC SINGLE WINNER via partial unique index)
+CREATE TABLE runner_assignments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    job_id UUID NOT NULL REFERENCES fulfillment_jobs(id) ON DELETE RESTRICT,
+    runner_id UUID NOT NULL REFERENCES runner_profiles(id) ON DELETE RESTRICT,
+    status VARCHAR(32) NOT NULL DEFAULT 'PROVISIONAL', -- 'PROVISIONAL', 'ACCEPTED', 'COMPLETED', 'RELEASED'
+    assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    completed_at TIMESTAMPTZ
+);
+-- Concurrency Invariant: At most one active winner per fulfillment job
+CREATE UNIQUE INDEX idx_runner_assignment_single_winner 
+ON runner_assignments (job_id) 
+WHERE status IN ('PROVISIONAL', 'ACCEPTED');
+```
+
+### 7. Async Outbox & Audit Logging
+
+```sql
+-- Transactional Outbox (Atomically committed with domain changes)
+CREATE TABLE outbox_messages (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    event_type VARCHAR(128) NOT NULL,
+    aggregate_type VARCHAR(64) NOT NULL,
+    aggregate_id UUID NOT NULL,
+    payload JSONB NOT NULL,
+    status VARCHAR(32) NOT NULL DEFAULT 'PENDING', -- 'PENDING', 'PROCESSED', 'FAILED'
+    retry_count INT NOT NULL DEFAULT 0,
+    scheduled_for TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    processed_at TIMESTAMPTZ
+);
+CREATE INDEX idx_outbox_pending ON outbox_messages(status, scheduled_for) WHERE status = 'PENDING';
+
+-- Audit Logs (Comprehensive administrative and financial audit trail)
+CREATE TABLE audit_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    actor_id UUID REFERENCES accounts(id),
+    actor_role VARCHAR(64) NOT NULL,
+    action VARCHAR(128) NOT NULL,
+    resource_type VARCHAR(64) NOT NULL,
+    resource_id VARCHAR(128) NOT NULL,
+    before_state JSONB,
+    after_state JSONB,
+    ip_address VARCHAR(45),
+    user_agent TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_audit_logs_resource ON audit_logs(resource_type, resource_id);
+CREATE INDEX idx_audit_logs_actor ON audit_logs(actor_id, created_at DESC);
+```
+
+### 8. Payment-Ready Contracts (Deferred Live Execution)
+
+```sql
+-- Payment Intents (Ready for future Paystack integration; active simulation in test)
+CREATE TABLE payment_intents (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id UUID NOT NULL REFERENCES orders(id) ON DELETE RESTRICT,
+    amount_kobo BIGINT NOT NULL CHECK (amount_kobo > 0),
+    currency VARCHAR(3) NOT NULL DEFAULT 'NGN',
+    status VARCHAR(32) NOT NULL DEFAULT 'PENDING', -- 'PENDING', 'AUTHORIZED', 'PAID', 'FAILED'
+    provider VARCHAR(32) NOT NULL DEFAULT 'SIMULATED', -- 'PAYSTACK', 'SIMULATED'
+    provider_reference VARCHAR(255) UNIQUE,
+    simulation_mode BOOLEAN NOT NULL DEFAULT FALSE,
+    idempotency_key VARCHAR(255) UNIQUE NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_payment_intents_order ON payment_intents(order_id);
+```
 
 ## Wallet and financial source-of-truth rules
 
